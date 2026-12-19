@@ -1,4 +1,4 @@
-/* Parts kit 1.4.0 · one set of Liquid Glass parts for any app or prototype. MIT licence.
+/* Parts kit 1.5.0 · one set of Liquid Glass parts for any app or prototype. MIT licence.
    Numbers from sdegenaar/liquid_glass_widgets (MIT), measured against iOS where marked.
 
    Use: load parts-kit.css and this file, then your settings file:  Parts.settings({ app: 'My app', … })
@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   if (window.Parts && window.Parts.version) return;
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
   const doc = document;
   const html = doc.documentElement;
 
@@ -611,8 +611,11 @@
     const i = open.indexOf(o);
     if (i >= 0) open.splice(i, 1);
   };
+  // (1.5) Escape closes the newest overlay and stops there, so nothing else on the page also takes it
   doc.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && open.length) open[open.length - 1].close();
+    if (ev.key !== 'Escape' || !open.length) return;
+    ev.stopImmediatePropagation();
+    open[open.length - 1].close();
   });
   const ICON = {
     x: 'M6 6l12 12M18 6L6 18',
@@ -827,9 +830,10 @@
     barDrag = null;
     if (d.bubble) return bubbleUp(d.bubble, ev);
     const bar = d.bar, k = indOf(bar);
-    const i = d.moved ? nearestItem(bar, barX(bar, ev)) : d.start;
+    // (1.5) a cancelled touch, drag or not, goes back to the tab that was picked when it started
+    const i = ev.type === 'pointercancel' ? itemsOf(bar).findIndex((t) => t.classList.contains('on')) : d.moved ? nearestItem(bar, barX(bar, ev)) : d.start;
     k.classList.remove('pk-drag');
-    selectBar(bar, ev.type === 'pointercancel' && !d.moved ? itemsOf(bar).findIndex((t) => t.classList.contains('on')) : i);
+    selectBar(bar, i);
     under(bar, i);
     later(() => {
       if (barDrag && barDrag.bar === bar) return;
@@ -872,8 +876,18 @@
      stays off for the page and the parts use their CSS look instead.
      ============================================================================================================ */
   const lens = (() => {
-    let cv = null, gl = null, tried = false, lost = false, last = null, px = 1, H = 0;
+    let cv = null, gl = null, tried = false, lost = false, last = null, px = 1, H = 0, gen = 0;
     const progs = {};
+    const hooks = { lost: [], restored: [] };
+    // (1.5) the one buffer every draw uses: made at start, and again when a lost context comes back
+    function setup() {
+      const vb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.disable(gl.BLEND);
+    }
     const stats = { frames: 0, draws: 0, sum: 0, max: 0, frameDraws: 0, worst: 0 };
     function start() {
       if (tried) return;
@@ -888,15 +902,22 @@
         gl = null;
       }
       if (!gl) return;
-      const vb = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      gl.disable(gl.BLEND);
+      setup();
+      // (1.5) the system can take the context away (memory, the app in the background): the parts drop what they
+      // drew at once and use their CSS look; when it comes back, the buffer and programs are made again, and the
+      // parts make their pictures again (gen tells them theirs are from before)
       cv.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
         lost = true;
+        last = null;
+        hooks.lost.forEach((f) => f());
+      });
+      cv.addEventListener('webglcontextrestored', () => {
+        lost = false;
+        gen++;
+        Object.keys(progs).forEach((k) => delete progs[k]);
+        setup();
+        hooks.restored.forEach((f) => f());
       });
     }
     const ok = () => {
@@ -1013,6 +1034,16 @@
         return cv;
       },
       gl: () => (ok() ? gl : null),
+      // (1.5) how many times the context has come back since the page opened; on(lost | restored, fn) to follow it
+      get gen() {
+        return gen;
+      },
+      get lost() {
+        return lost;
+      },
+      on(what, fn) {
+        if (hooks[what]) hooks[what].push(fn);
+      },
       program,
       texture,
       attach,
@@ -1275,11 +1306,12 @@
     x.restore();
     x.globalAlpha = 1;
   }
-  // what the picture depends on: when any of it changes, the picture is made again (never while the bubble is up)
+  // what the picture depends on: when any of it changes, the picture is made again (never while the bubble is up).
+  // (1.5) Not which tab is picked, and not a tab's own colour: the picture is drawn in --fg and --accent whatever is
+  // picked, so going to and from any tab (one an app colours when picked too) reuses it. One per size and look.
   function pictureKey(b) {
     const cs = getComputedStyle(b.bar), t0 = b.tabs[0], ts = t0 ? getComputedStyle(t0) : cs;
-    const sel = b.tabs.findIndex((t) => t.classList.contains('on'));
-    return [b.L.bw, b.L.bh, b.px, cs.getPropertyValue('--fg'), cs.getPropertyValue('--accent'), cs.getPropertyValue('--pk-rest'), ts.font, ts.color, sel,
+    return [b.L.bw, b.L.bh, b.px, cs.getPropertyValue('--fg'), cs.getPropertyValue('--accent'), cs.getPropertyValue('--pk-rest'), ts.font,
       b.tabs.map((t) => t.innerHTML.length + ':' + t.textContent + ':' + t.offsetWidth).join('|')].join('¦');
   }
   function buildPicture(b) {
@@ -1340,6 +1372,8 @@
     b.pic = c;
     b.tex = lens.texture(c, b.tex);
     b.picKey = b.key;
+    b.gen = lens.gen;
+    b.builds = (b.builds || 0) + 1;
   }
 
   const bubbles = new WeakMap();
@@ -1353,9 +1387,19 @@
   // start the lens with the first tab bar the page shows, so the choice of WebGL or CSS is made once, up front
   let lensChosen = null;
   function chooseLens() {
-    if (lensChosen === null) lensChosen = lens.program('bubble', BUBBLE_FS, BUBBLE_U);
+    if (lensChosen === null) {
+      lensChosen = lens.program('bubble', BUBBLE_FS, BUBBLE_U);
+      if (lensChosen) warmLater();
+    }
     return lensChosen;
   }
+  // (1.5) a lost context ends every live bubble at once (taps meanwhile use the CSS bubble); when it comes back the
+  // program is made again and the pictures are made again, so the bubble isn't stuck on its CSS look
+  lens.on('lost', () => liveBubbles.forEach(bubbleEnd));
+  lens.on('restored', () => {
+    lensChosen = null;
+    chooseLens();
+  });
   function bubbleOf(bar) {
     let b = bubbles.get(bar);
     if (!b) {
@@ -1443,24 +1487,60 @@
     const m = s.match(/[\d.]+/g) || [0, 0, 0, 0];
     return [+m[0], +m[1], +m[2], m[3] == null ? 1 : +m[3]];
   }
+  // everything a touch reads before the bubble rises: the layout, the values, the modes, and (on WebGL) the picture
+  function prepare(b) {
+    const bar = b.bar;
+    measure(b);
+    b.V = bubbleValues(bar);
+    b.modes = Object.assign({}, S.tabBar.bubble);
+    b.solid = !!bar.closest('.glass-solid');
+    b.gl = chooseLens() && !b.solid && lens.ok;
+    b.reduced = motion.reduced();
+    b.origin = bar.getBoundingClientRect();
+    if (b.gl) {
+      if (b.gen !== lens.gen) b.picKey = ''; // (1.5) drawn before the context was lost: its texture is gone
+      b.key = pictureKey(b);
+      if (b.key !== b.picKey) buildPicture(b);
+      const cs = getComputedStyle(bar);
+      b.colors = { rest: parseRGBA(cs.getPropertyValue('--pk-rest')), tint: parseRGBA(cs.getPropertyValue('--pk-bubble-tint')), over: parseRGBA(cs.getPropertyValue('--pk-bubble-over-tint')) };
+    }
+  }
+  // (1.5) the warm-up: once the page is idle after it opens (and again when a lost context comes back), each tab bar
+  // on show gets its picture made, the lens canvas sized beside it and one hidden draw, so the first touch doesn't pay
+  // for setting up the lens
+  let warmQueued = false;
+  function warmLater() {
+    if (warmQueued || !S.tabBar.bubble.on) return;
+    warmQueued = true;
+    const go = () => {
+      warmQueued = false;
+      if (!chooseLens() || !lens.ok) return;
+      $$('.pk-tabbar').forEach((bar) => {
+        if (!bar.isConnected || !bar.offsetWidth || !bubbleWanted(bar)) return;
+        const b = bubbleOf(bar);
+        if (b.live || (b.picKey && b.gen === lens.gen)) return;
+        try {
+          prepare(b);
+          if (!b.gl) return;
+          b.X.jump(slot(b, selIndex(b)));
+          b.ANC = { x: b.L.bw * b.V.ax, y: b.L.bh * b.V.ay };
+          // the canvas put in place at its size, still hidden: sizing it the first time is the costly part
+          lens.attach(b.host, b.L.bx - PAD, b.L.by - PAD, b.L.cw, b.L.ch, b.px);
+          drawBubble(b, bubbleGeometry(b, performance.now()));
+          lens.read(0, 0, 1, 1); // reading a point back makes the draw happen now (the shader's real compile), not at the touch
+          b.warm = (b.warm || 0) + 1;
+        } catch (e) {}
+      });
+    };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 });
+    else setTimeout(go, 300);
+  }
   // a finger lands on a bar with the bubble on
   function bubbleDown(bar, ev) {
     const b = bubbleOf(bar);
     liveBubbles.forEach((o) => o !== b && bubbleEnd(o));
     if (!b.live) {
-      measure(b);
-      b.V = bubbleValues(bar);
-      b.modes = Object.assign({}, S.tabBar.bubble);
-      b.solid = !!bar.closest('.glass-solid');
-      b.gl = chooseLens() && !b.solid && lens.ok;
-      b.reduced = motion.reduced();
-      b.origin = bar.getBoundingClientRect();
-      if (b.gl) {
-        b.key = pictureKey(b);
-        if (b.key !== b.picKey) buildPicture(b);
-        const cs = getComputedStyle(bar);
-        b.colors = { rest: parseRGBA(cs.getPropertyValue('--pk-rest')), tint: parseRGBA(cs.getPropertyValue('--pk-bubble-tint')), over: parseRGBA(cs.getPropertyValue('--pk-bubble-over-tint')) };
-      }
+      prepare(b);
       b.AX.jump(b.L.bw * b.V.ax);
       b.AY.jump(b.L.bh * b.V.ay);
       b.ANC = { x: b.L.bw * b.V.ax, y: b.L.bh * b.V.ay };
@@ -1500,7 +1580,9 @@
     const d = b.drag;
     if (!d) return;
     const cur = selIndex(b);
-    const i = ev.type === 'pointercancel' && !d.moved ? cur : d.moved ? nearSlot(b, b.X.t) : d.tap;
+    // (1.5) a cancelled touch, drag or not, goes back to the picked tab; a drag lands on the tab under the finger
+    // now (the bubble's aim can be a frame behind on a quick flick)
+    const i = ev.type === 'pointercancel' ? cur : d.moved ? nearSlot(b, clampX(b, d.fx - b.BX.v)) : d.tap;
     if (b.reduced) b.X.tween(slot(b, i), dur('--dur-reduced', b.bar));
     else b.X.to(slot(b, i), springFor(b, d.moved ? 'snap' : 'travel'));
     b.drop = { i, after: d.t0 + b.V.tap };
@@ -1552,7 +1634,7 @@
     b.BX.jump(0);
     b.BY.jump(0);
     b.SX.jump(0);
-    if (b.key !== pictureKey(b)) b.picKey = ''; // made again on the next touch
+    // (1.5) the picture key isn't read again here: the next touch compares it anyway, before the bubble rises
     emit(b.bar, 'bubble', { up: false });
   }
   function bubbleFrame(now) {
@@ -1569,6 +1651,8 @@
   }
   // one frame: the bar's motion, the springs, the drop, then the transforms and the one draw
   function bubbleTick(b, dt, now) {
+    // (1.5) the bar left the page, or Search opened or the dock folded under the finger: the bubble goes with it
+    if (!b.bar.isConnected || !bubbleWanted(b.bar)) return bubbleEnd(b);
     const V = b.V, L = b.L, d = b.drag, instant = motion.speed() <= 0, r = b.reduced;
     // the bar follows the drag
     const barSp = stiff(V.resp, V.damp);
@@ -1723,6 +1807,12 @@
     rowA.style.clipPath = clip;
     rowA.style.webkitClipPath = clip;
   }
+  // (1.5) its sizes were measured at the touch: a resize or turn ends it, and so does the page being hidden
+  const endAll = () => liveBubbles.forEach(bubbleEnd);
+  window.addEventListener('resize', endAll);
+  window.addEventListener('orientationchange', endAll);
+  doc.addEventListener('visibilitychange', () => doc.hidden && endAll());
+  window.addEventListener('pagehide', endAll);
   // the bubble's own calls (Parts.bubble): for a gallery's Tune panel and an app's checks
   const bubbleAPI = {
     // keep the bubble up on a bar (as if a finger were resting on its picked tab), or let it go
@@ -1758,6 +1848,7 @@
         range: [b.L.bw * Math.min(b.V.amin, b.V.amax), b.L.bw * Math.max(b.V.amin, b.V.amax)],
         jiggle: { height: g.dH || 0, width: g.dW || 0, speed: g.spd || 0 },
         slots: b.L.slots.slice(), size: { w: b.L.bw, h: b.L.bh },
+        builds: b.builds || 0, warm: b.warm || 0,
       };
     },
     values: () => BV.map((d) => ({ name: d.name, kit: d.v, kind: d.kind })),

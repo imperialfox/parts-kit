@@ -1,3 +1,45 @@
+# Handoff · Parts kit 1.5.0 · Tab bar lag and kit fixes · 18 Dec 2026
+
+> **Render:** Approved by Ivan on 18 Dec 2026, 15:02 ("lets render the 3 blueprints thats ready, also the takes page, put them in order of priority"), for the kit half of the Singing project's `claude/vetted_fixes_blueprint.md` › 4 (items 1 to 5), every *Default if unanswered* taken.
+> **Render (widened):** 19 Dec 2026, 20:32, Ivan picked "Fold my recommended set" for the vetting of Gemini's Liquid Glass nav bar Recon (`claude/gemini_tab_bar_vetting_2026-12-19.md`): items 6 to 9 below.
+> **Build:** Given by Ivan on 19 Dec 2026, 21:10 ("Build it now"), for Vocal Sessions Q69 with this kit first. Built by Claude. Released as **1.5.0** on 19 Dec 2026.
+> **The rule for every kit version:** Render approves a named scope only; nothing is built, committed or released until Ivan separately says Build.
+
+**For:** Claude · **Job:** build · **Repo:** `imperialfox/parts-kit`, from 1.4.0 (`b4f7b78`) to 1.5.0.
+**Needed by:** Vocal Sessions Q69 · Interface: Tab Bar Lag (pins 1.5.0).
+
+**Scope:** 1 the tab bar's picture built once per size and theme (the picked tab out of `pictureKey`) · 2 the lens warmed up once the page is idle after launch, WebGL or CSS still chosen once, up front · 3 a fading dim stops catching taps · 4 Escape closes one overlay and stops · 5 the two page-wide watchers measured during track playback, narrowed only if over 1 ms a frame · 6 the first tab's colour out of the key too, `bubbleEnd()` stops re-reading it; touch-down trims only if over 4 ms · 7 a cancelled drag reverts, a drag lands from the finger · 8 a lost context ends live bubbles, a restored one rebuilds · 9 the bubble ends when its bar leaves or isn't wanted, on resize or turning, and when the page is hidden.
+**Out of scope:** the CSS bubble on quick taps; the shader's interior shortcut and the CSS bubble's size writes (K-5).
+**Done when:** `tools/check.py` passes, with checks for a cancelled drag, a lost and restored context and no picture rebuild to and from the first tab; changelog and version 1.5.0; one receipt.
+
+## Debrief · 19 Dec 2026
+
+**What changed** (`parts-kit.js`, `parts-kit.css`)
+- `pictureKey()` no longer holds the picked tab or the first tab's colour: the picture is drawn in `--fg` and `--accent` whatever is picked. `bubbleEnd()` no longer reads the key (the next touch compares it before the bubble rises).
+- `prepare()` (what a touch reads before the bubble rises) is shared by `bubbleDown()` and the new warm-up, `warmLater()`: once `chooseLens()` has chosen WebGL, on `requestIdleCallback` (timeout 2 s), each tab bar on show gets its picture, the lens canvas attached and sized beside it (still hidden), one draw and a one-point read back. The read back makes the draw (the shader's real compile) happen then; sizing the canvas the first time was the costly part (96 to 134 ms on a first touch in headless Chromium).
+- `bubbleUp()` and `endBar()`: any `pointercancel` goes back to the picked tab; a drag lands at `nearSlot(b, clampX(b, d.fx - b.BX.v))`.
+- The lens: `setup()` makes the buffer, at start and on `webglcontextrestored`; `webglcontextlost` clears `last` and runs the `lost` hooks (the bubble ends every live bubble), `restored` clears the programs, bumps `gen` and runs its hooks (the bubble chooses again and warms up again; a bar's picture from an older `gen` is made again). New on `Parts.lens`: `lost`, `gen`, `on()`.
+- `bubbleTick()` ends the bubble when its bar isn't connected or isn't wanted (folded, searching, the bubble off); `resize`, `orientationchange`, `pagehide` and a hidden page end every live bubble.
+- Escape: `stopImmediatePropagation()` when it closes an overlay. CSS: `.pk-dim:not(.pk-on) { pointer-events: none }`.
+- `Parts.bubble.state()` adds `builds` and `warm`. Version 1.5.0, CHANGELOG, README (the bubble section, the lens, Escape), checksums.
+
+**How it was checked** (`python tools/check.py`, one full run, plus the new checks on their own while building)
+- New checks: `bubble_picture_once` (warmed up and the picture made before any touch; six taps to and from the first tab, coloured when picked by a test rule, build nothing; a new accent builds once), `bubble_cancel_and_flick` (a cancelled drag keeps its tab and its bubble goes back; a flick lifted before the next frame lands under the finger; a cancelled drag with 1.3's highlight keeps its tab), `bubble_context_lost` (`WEBGL_lose_context`: the live bubble ends, a touch meanwhile is CSS, after restore WebGL again with pixels drawn and one new picture), `bubble_ends_with_its_bar` (Search, a resize, a hidden page, the bar removed), `escape_and_dim` (two sheets, Escape closes one and a later listener never sees it; the closing dim is `pointer-events: none`; with nothing open Escape reaches the page). The four bubble checks were also run against 1.4.0: each fails there, as it should (`escape_and_dim` wasn't).
+- The full run: every check passed except one, `Reduce Motion: a tap travels and appears on the short fade` (bubble down by 250 ms), which fails the same way on 1.4.0 in this workspace's Chromium (run before any change), so it isn't from 1.5.0. Bubble cost: 0.28 ms a frame alone, 0.26 ms with a busy page.
+- Measured in Vocal Sessions (headless Chromium, 390 × 844, motion on): a tab tap's touch-down work 4 to 7 ms on 1.4.0 (21.5 ms on the first tap) → about 1 ms (under 3 ms on the first). The two page-wide watchers during 3 s of track playback: about 0.03 ms a frame in all (`refreshAll` 0.022, the style watcher 0.001), so they weren't narrowed (decision 5). Touch-down stayed far under 4 ms, so the K-4 trims weren't done (decision 6).
+
+**Decided along the way** (inside the scope)
+1. The warm-up also attaches and sizes the hidden canvas and reads one point back: without those the first touch still paid about 100 ms. The canvas now waits, hidden, beside the tab bar from the warm-up on (the check's "hidden at rest" still holds).
+2. A cancelled touch goes back even when it hadn't moved (as before) and when it had (new): the page never followed a cancelled drag anyway.
+
+**Build receipt:** Parts kit 1.5 · M → M · steps and token counts in the Vocal Sessions Q69 receipt (one session built both) · 1 full test run (also in `BUILD_RECEIPTS.md`).
+
+**What's left**
+- Vocal Sessions Q69 pins 1.5.0 (same session).
+- **One thing for Ivan:** on GitHub, open the repo › Releases › *Draft a new release*, type the tag `v1.5.0` (target `main`), title "Parts kit 1.5.0", paste the 1.5.0 part of `CHANGELOG.md`, attach `parts-kit.css`, `parts-kit.js` and `SHA256SUMS.txt`, and publish.
+
+---
+
 # Handoff · Parts kit 1.4.0 · Liquid Glass tab bar bubble · 5 Nov 2026
 
 > **Render:** Approved by Ivan on 5 Nov 2026, 23:14 ("Render for both", for both pieces of the Singing project's `claude/liquid_glass_tabbar_blueprint.md`), for piece A as written, with every *Default if unanswered* taken.

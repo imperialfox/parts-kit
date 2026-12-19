@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.0 · 19 Dec 2026
+
+*Tab bar lag and kit fixes*
+
+**Tab bar (part 4)**
+- The bubble's picture is made once per size and look, not on every tap: which tab is picked, and a tab's own colour, are no longer part of what it depends on. Going to and from any tab reuses it, including a tab an app colours when picked. The end of a touch no longer reads it again.
+- The lens is warmed up once the page is idle after it first shows a tab bar: each bar's picture made, the canvas sized beside it (hidden) and one draw read back. The first touch no longer pays for setting up WebGL (in headless Chromium, sizing the canvas alone was 96 to 134 ms on a first touch; touch-down work is now under 3 ms). WebGL or CSS is still chosen once, up front.
+- A touch the system cancels, drag or not, goes back to the tab that was picked, with the bubble and with 1.3's highlight. A drag lands on the tab under the finger as it lifts, not where the bubble was aiming a frame before.
+- A lost WebGL context ends every live bubble at once (touches use the CSS bubble meanwhile); when it comes back, the lens makes its buffer and programs again and the picture is made again, so the bubble is back on WebGL.
+- The bubble ends when its bar leaves the page, the dock folds or starts searching, the window resizes or turns, or the page is hidden.
+
+**Overlays**
+- Escape closes the newest overlay and stops there; nothing else on the page also takes that key. With nothing open it goes on as before.
+- A dim fading out no longer catches taps meant for the page under it.
+
+**Calls**
+- `Parts.bubble.state()` adds `builds` and `warm`. `Parts.lens` adds `lost`, `gen` and `on('lost' | 'restored', fn)`.
+
+**Checked, not changed**
+- The two page-wide watchers (one following `style` changes for per-element springs, one placing bar highlights when the page changes) cost about 0.03 ms a frame during an app's track playback, far under the 1 ms that would have narrowed them, so they stay as they are.
+
+**Also**
+- `tools/check.py`: the picture made once and warmed up before any touch, not rebuilt going to and from any tab (one coloured when picked too) and made again for a new accent; a cancelled drag going back, with and without the bubble; a quick flick landing under the finger; a lost and restored context (`WEBGL_lose_context`); the bubble ending with Search, a resize, a hidden page and its bar leaving; Escape closing one overlay and stopping; a fading dim letting taps through.
+
 ## 1.4.0 · 11 Nov 2026
 
 *The tab bar's Liquid Glass bubble*

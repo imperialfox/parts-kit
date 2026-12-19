@@ -4,6 +4,7 @@ What each Build of this kit cost, newest first, so guessed effort can be checked
 
 | Date | Item | Version | Guess | Real | Steps | Written | Re-read | Full test runs | Biggest share |
 |---|---|---|---|---|---|---|---|---|---|
+| 19 Dec 2026 | Parts kit 1.5 | 1.5.0 | M | M | about 60 (of the Q69 session's) | not readable here | not readable here | 1 | Tests (five new checks, each run on 1.4.0 first; first-touch profiling) |
 | 11 Nov 2026 | Parts kit 1.4 | 1.4.0 | M–H | M | 79 | 138k | 27.1M | 1 | Instructions 54% |
 | 9 Nov 2026 | Parts kit 1.3 | 1.3.0 | L | L–M | 38 | 30k | 7.9M | 1 | Instructions 67% |
 | 4 Nov 2026 | Parts kit 1.2 | 1.2.0 | L–M | L–M | 35 | 29k | 7.3M | 1 | Instructions 63% |

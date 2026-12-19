@@ -1,8 +1,8 @@
 # Parts kit
 
-![version](https://img.shields.io/badge/version-1.4.0-007aff)
+![version](https://img.shields.io/badge/version-1.5.0-007aff)
 
-**Current version:** 1.4.0 · 11 Nov 2026 · [changelog](CHANGELOG.md)
+**Current version:** 1.5.0 · 19 Dec 2026 · [changelog](CHANGELOG.md)
 
 One set of Liquid Glass parts (sheets, menus, alerts, switches, the tab bar and the rest), built once, that any web app or prototype loads with a small settings file of its own. The parts look and move like iOS 26/27, using numbers measured against real iPhones where they exist. It belongs to no app, so any app can use it.
 
@@ -166,22 +166,25 @@ New in 1.2. When the tab bar's search field (part 6) is open on an iPhone, the d
 
 New in 1.4, and on by default. While a finger is on the tab bar (part 4), a separate glass bubble rides on top of it and follows the finger, as on iOS 27:
 
-- **It rises out of the picked tab,** one tab's width plus 27 pt, hanging 3.5 pt past the bar, and sinks back into the tab it lands on. A tap travels there; a drag lands on the nearest tab. The pick (`.on`, `aria-selected`, `pk:change`) changes as the finger lifts.
+- **It rises out of the picked tab,** one tab's width plus 27 pt, hanging 3.5 pt past the bar, and sinks back into the tab it lands on. A tap travels there; a drag lands on the tab under the finger as it lifts (1.5: not where the bubble was aiming, which can be a frame behind on a quick flick). The pick (`.on`, `aria-selected`, `pk:change`) changes as the finger lifts. A touch the system cancels (`pointercancel`), drag or not, goes back to the tab that was picked (1.5).
 - **Icons under it turn the accent colour where it covers them,** so half an icon under it is half accent. They never bend or grow: only a 13 pt band at the bubble's rim bends what's under it (Fresnel rings, a mirrored slice at the rim, a little magnifying), with a rim light from the left and a frosted body.
 - **The bar swells** 18.6 × 1.2 pt while touched and **stretches from an anchor** that sits across the bar from the finger, moving the other way a moment behind it (within 0.42 to 0.61 of the bar). **Dragging up** raises its top edge (3 pt at most) while the bottom barely moves, and the icons stretch half as much.
 - **A fast drag squashes the bubble** flat and wide (fully at 130 pt/s); when it slows, it bounces back taller and narrower. The width mirrors the height.
-- **How it's drawn:** one small WebGL canvas over the bar and 36 pt around it, shown only while the bubble is up. The tabs' icons, labels and badges are drawn once into a picture (normal and accent copies), made again only when a badge, the look, the size, the text size, the font or the pick changes, and never while the bubble is up. Each frame is one draw; nothing that moves uses `backdrop-filter`. The bar itself stays the kit's CSS glass.
+- **How it's drawn:** one small WebGL canvas over the bar and 36 pt around it, shown only while the bubble is up. The tabs' icons, labels and badges are drawn once into a picture (normal and accent copies), made again only when a badge, the look, the size, the text size or the font changes, and never while the bubble is up. Since 1.5 the pick and a tab's own colour aren't part of it, so going to and from any tab (one an app colours when picked too) reuses it: one picture per size and look. Each frame is one draw; nothing that moves uses `backdrop-filter`. The bar itself stays the kit's CSS glass.
 - **Reduce Motion:** no jiggle, swell, stretch, rise or moving anchor. The bubble appears and travels between tabs on the short fade (`--dur-reduced`).
 - **Reduce transparency** (`.glass-solid`) **or no WebGL:** the CSS bubble: the same shape on top, a copy of the tabs and an accent copy cut to the bubble, no bending; solid with Reduce transparency (`--pk-bubble-solid`). Whether WebGL works is decided once, when the page first shows a tab bar, never mid-drag.
 - **Folded (part 5) or searching (part 6):** no bubble.
+- **Warmed up when idle (1.5):** once the page is idle after it first shows a tab bar, each tab bar on show gets its picture made, the lens canvas sized beside it (hidden) and one draw read back, so the first touch doesn't pay for setting up WebGL. The choice of WebGL or CSS is still made once, up front.
+- **The bubble ends (1.5)** when its bar leaves the page, the dock folds or starts searching under the finger, the window resizes or turns, or the page is hidden. Its sizes are measured at the touch, so it never carries on with old ones.
+- **A lost WebGL context (1.5):** if the system takes the context away, every live bubble ends at once and touches use the CSS bubble meanwhile; when it comes back, the lens makes its buffer and programs again and the bar makes its picture again, so the bubble is back on WebGL.
 - **2 to 6 tabs.** Badges (part 19) are drawn into the picture in their own colours.
 - **Off:** `tabBar: { bubble: false }` gives back 1.3's highlight exactly (clear glass, 12 × 8 pt swell, the icon at ×1.15), with no WebGL.
 
 **Changing it.** Every number is a named value (`--pk-bubble-width: 30px;` in the app's stylesheet, or in one tab bar's `style`), the springs are the kit's named `bubble-…` springs (`springs: { 'bubble-travel': { z: 0.8, f: 3.2 } }`), and the switches are `tabBar.bubble` settings. `Parts.differences()` lists each one (`value --pk-bubble-width`, `element Tab bar › --pk-bubble-frost`, `setting tabBar.bubble.mirror`). The Parts gallery's part 4 has a **Tune** switch with a slider for every value, Hold bubble up, the anchor markers, a frame meter and Copy values (the changed lines, ready to paste).
 
-**Calls.** `Parts.bubble.hold(bar, true | false)` keeps the bubble up (for tuning). `Parts.bubble.state(bar)` gives where everything is in the bar's points: `up`, `mode` (`'webgl'` or `'css'`), the bubble, the bar's swell, the anchor, the jiggle. `Parts.bubble.pixels(bar, x, y, w, h)` reads what the lens drew (for tests). `pk:bubble { up }` fires on the bar as the bubble rises and settles.
+**Calls.** `Parts.bubble.hold(bar, true | false)` keeps the bubble up (for tuning). `Parts.bubble.state(bar)` gives where everything is in the bar's points: `up`, `mode` (`'webgl'` or `'css'`), the bubble, the bar's swell, the anchor, the jiggle, and (1.5) `builds` (how many times its picture was made) and `warm` (warm-ups done). `Parts.bubble.pixels(bar, x, y, w, h)` reads what the lens drew (for tests). `pk:bubble { up }` fires on the bar as the bubble rises and settles.
 
-**The lens.** `Parts.lens` is one WebGL context for the whole page, shared by every part that bends light (the segmented control and switches can use it later without a second context): `ok`, `program(name, fragmentShader, uniforms)`, `texture(canvas)`, `attach(host, x, y, w, h, pixelsPerPoint)`, `draw(name, setUniforms)`, `read(x, y, w, h)`, `stats()`.
+**The lens.** `Parts.lens` is one WebGL context for the whole page, shared by every part that bends light (the segmented control and switches can use it later without a second context): `ok`, `program(name, fragmentShader, uniforms)`, `texture(canvas)`, `attach(host, x, y, w, h, pixelsPerPoint)`, `draw(name, setUniforms)`, `read(x, y, w, h)`, `stats()`, and (1.5) `lost` (the context is gone for now), `gen` (how many times it has come back) and `on('lost' | 'restored', fn)`.
 
 ## Alerts with more than one action
 
@@ -270,7 +273,7 @@ Numbers are the Parts gallery's. Every part sends `pk:` events that bubble (`pk:
 | 48 | Alert | `Parts.confirm({ title, message, action, red })` → Promise of true / false; with `actions` (1.3), the chosen action's value or `null` (see [Alerts with more than one action](#alerts-with-more-than-one-action)) | `confirm`. Never the browser's own confirm. |
 | 49 | Toast | `Parts.toast(text, { undo, ms })` | 500 ms in, 350 ms out, 3 s. One at a time. |
 
-Menu items are `{ label, icon, red, disabled, value, sub }` or `'-'` for a gap. Escape closes the newest overlay; `Parts.closeAll()` closes them all.
+Menu items are `{ label, icon, red, disabled, value, sub }` or `'-'` for a gap. Escape closes the newest overlay and stops there (1.5: the key goes no further, so nothing else on the page also acts on it); with nothing open it goes on to the page. `Parts.closeAll()` closes them all. A dim on its way out lets taps through to the page under it (1.5).
 
 **Effects (pinned: built, and switched on only where named)**
 

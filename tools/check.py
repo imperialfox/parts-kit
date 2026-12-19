@@ -19,6 +19,10 @@ Usage: python tools/check.py [shots-folder]        (needs Python and Playwright:
    icon under it half accent, landing and tap travel with the pick following, the jiggle following the drag speed with
    the width mirroring the height, and each fallback (folded, searching, Reduce Motion, Reduce transparency, no WebGL,
    tabBar.bubble off), in light and dark at 402 × 874 and 820 × 1180 (in 4, bubble_*, and bubble_looks).
+   Lag and kit fixes (1.5): the picture made once and warmed up when idle, not rebuilt going to and from any tab; a
+   cancelled drag goes back and a quick flick lands under the finger; a lost and restored WebGL context; the bubble
+   ending with its bar, Search, a resize and a hidden page; Escape closing one overlay; a fading dim letting taps through
+   (in 4, bubble_picture_once, bubble_cancel_and_flick, bubble_context_lost, bubble_ends_with_its_bar, escape_and_dim).
 4. Every behaviour, and every setting both ways (BEHAVIOURS below).
 Prints each problem and exits 1 if there are any.
 """
@@ -1257,6 +1261,151 @@ def bubble_tab_counts(page):
         ok(sel == n - 1, f"bubble: {n} tabs, the tap picks the last tab ({sel})")
         red = sum(1 for row in px for (r, g, b, a) in row if a > 150 and r > 180 and g < 120 and b < 120)
         ok(red > 20, f"bubble: a badge keeps its own colour in the lens ({red} red points)")
+
+
+# ------------------------------------------------------------------------------------------------ 4c. 1.5: lag and kit fixes
+SEL4 = f"[...{BAR4}.querySelectorAll('.pk-tab')].map(t => t.getAttribute('aria-selected') === 'true')"
+
+
+def ptr(page, kind, x, y, pid=51, target="document"):
+    """one pointer event at a page point, sent the way a finger's would be (down on the element, the rest on document)"""
+    page.evaluate(f"""(() => {{ const el = {target} === document ? document : {target};
+      el.dispatchEvent(new PointerEvent('{kind}', {{ bubbles: true, cancelable: true, pointerId: {pid}, pointerType: 'touch', isPrimary: true, button: 0, buttons: {0 if kind in ('pointerup', 'pointercancel') else 1}, clientX: {x}, clientY: {y} }})); }})()""")
+
+
+@behaviour
+def bubble_picture_once(page):
+    # the picture is made once (warmed up when the page is idle), and never again going to and from any tab, even one
+    # whose own colour changes when picked (as an app's first tab can)
+    page.evaluate("Parts.motion.setSpeed(1)")
+    scroll_to(page, "#p4")
+    page.wait_for_function(f"Parts.bubble.state({BAR4}).warm >= 1", timeout=4000)
+    st = bstate(page)
+    ok(st["builds"] == 1 and not st["up"], f"1.5: the lens warms up when the page is idle, the picture made before any touch ({st.get('builds')}, warm {st.get('warm')})")
+    page.add_style_tag(content="#p4 .pk-tab:first-of-type.on { color: rgb(0, 122, 255) !important; }")
+    for i in (0, 2, 0, 1, 3, 0):
+        x, y = tab_center(page, "#p4", i)
+        page.mouse.click(x, y); page.wait_for_timeout(30)
+        settle(page)
+    st = bstate(page)
+    ok(st["builds"] == 1, f"1.5: no picture rebuilt going to and from the first tab or any other ({st['builds']} builds)")
+    ok(page.evaluate(SEL4) == [True, False, False, False], "1.5: the taps still picked each tab")
+    # a change the picture shows (the accent) still makes it again, once
+    page.evaluate(f"{BAR4}.style.setProperty('--accent', 'rgb(255, 45, 85)'); 0")
+    x, y = tab_center(page, "#p4", 1)
+    page.mouse.click(x, y); settle(page)
+    page.evaluate(f"{BAR4}.style.removeProperty('--accent'); 0")
+    ok(bstate(page)["builds"] == 2, f"1.5: a new accent colour makes the picture again ({bstate(page)['builds']})")
+
+
+@behaviour
+def bubble_cancel_and_flick(page):
+    page.evaluate("Parts.motion.setSpeed(1)")
+    scroll_to(page, "#p4")
+    x0, y = tab_center(page, "#p4", 0); x2, _ = tab_center(page, "#p4", 2); x3, _ = tab_center(page, "#p4", 3)
+    # a drag that the system cancels goes back to the tab it started on: the pick and the bubble
+    ptr(page, "pointerdown", x0, y, target=f"{BAR4}.querySelector('.pk-tab')")
+    for i in range(1, 9):
+        ptr(page, "pointermove", x0 + (x2 - x0) * i / 8, y); page.wait_for_timeout(16)
+    page.wait_for_timeout(80)
+    ptr(page, "pointercancel", x2, y)
+    page.wait_for_timeout(700)
+    st = bstate(page)
+    ok(page.evaluate(SEL4) == [True, False, False, False], f"1.5: a cancelled drag keeps the tab it started on ({page.evaluate(SEL4)})")
+    ok(abs(st["x"] - st["slots"][0]) < 1.5, f"1.5: a cancelled drag's bubble goes back to that tab ({st['x']:.1f})")
+    settle(page)
+    # a quick flick lifted before the next frame lands under the finger, not where the bubble was aiming
+    ptr(page, "pointerdown", x0, y, pid=52, target=f"{BAR4}.querySelector('.pk-tab')")
+    page.wait_for_timeout(40)
+    page.evaluate(f"""(() => {{ const o = {{ bubbles: true, pointerId: 52, pointerType: 'touch', isPrimary: true, clientY: {y} }};
+      [0.3, 0.7, 1].forEach(f => document.dispatchEvent(new PointerEvent('pointermove', Object.assign({{ clientX: {x0} + ({x3} - {x0}) * f, buttons: 1 }}, o))));
+      document.dispatchEvent(new PointerEvent('pointerup', Object.assign({{ clientX: {x3} }}, o))); }})()""")
+    page.wait_for_timeout(700)
+    ok(page.evaluate(SEL4) == [False, False, False, True], f"1.5: a quick flick lands on the tab under the finger ({page.evaluate(SEL4)})")
+    settle(page)
+    # tabBar.bubble off (1.3's highlight): a cancelled drag goes back too
+    page.evaluate("Kit.set('Tab bar bubble', 1)")
+    ptr(page, "pointerdown", x3, y, pid=53, target=f"{BAR4}.querySelectorAll('.pk-tab')[3]")
+    for i in range(1, 9):
+        ptr(page, "pointermove", x3 + (x0 - x3) * i / 8, y, pid=53); page.wait_for_timeout(16)
+    ptr(page, "pointercancel", x0, y, pid=53)
+    page.wait_for_timeout(100)
+    ok(page.evaluate(SEL4) == [False, False, False, True], f"1.5: without the bubble a cancelled drag keeps its tab too ({page.evaluate(SEL4)})")
+    page.evaluate("Kit.set('Tab bar bubble', 0)")
+
+
+@behaviour
+def bubble_context_lost(page):
+    page.evaluate("Parts.motion.setSpeed(1)")
+    scroll_to(page, "#p4")
+    page.wait_for_function(f"Parts.bubble.state({BAR4}).warm >= 1", timeout=4000)
+    page.evaluate("window.__lc = Parts.lens.gl().getExtension('WEBGL_lose_context'); 0")
+    ok(page.evaluate("!!window.__lc"), "1.5: WEBGL_lose_context is there to test with")
+    page.evaluate(f"Parts.bubble.hold({BAR4}, true)"); page.wait_for_timeout(200)
+    page.evaluate("__lc.loseContext(); 0")
+    page.wait_for_function("Parts.lens.lost", timeout=2000); page.wait_for_timeout(50)
+    st = bstate(page)
+    ok(not st["up"], f"1.5: a lost context ends the live bubble at once (up {st['up']})")
+    page.evaluate(f"Parts.bubble.hold({BAR4}, false)")
+    x1, y = tab_center(page, "#p4", 1)
+    page.mouse.move(x1, y); page.mouse.down(); page.wait_for_timeout(200)
+    mid = bstate(page)
+    page.mouse.up(); settle(page)
+    ok(mid["up"] and mid["mode"] == "css", f"1.5: while it's lost, a touch uses the CSS bubble ({mid.get('mode')})")
+    builds = bstate(page)["builds"]
+    page.evaluate("__lc.restoreContext(); 0")
+    page.wait_for_function("!Parts.lens.lost && Parts.lens.gen === 1", timeout=3000); page.wait_for_timeout(300)
+    x2, _ = tab_center(page, "#p4", 2)
+    page.mouse.move(x2, y); page.mouse.down(); page.wait_for_timeout(500)
+    st = bstate(page)
+    px = page.evaluate(f"Parts.bubble.pixels({BAR4}, {st['bubble']['x'] - 10}, {st['bubble']['y'] - 10}, 20, 20)") if st.get("bubble") else None
+    page.mouse.up(); settle(page)
+    seen = sum(1 for row in (px or []) for p in row if p[3] > 100)
+    ok(st["up"] and st["mode"] == "webgl", f"1.5: when the context comes back, the bubble is on WebGL again ({st.get('mode')})")
+    ok(seen > 100, f"1.5: and the lens draws it again ({seen} points drawn)")
+    ok(bstate(page)["builds"] == builds + 1, f"1.5: the picture was made again once for the new context ({builds} → {bstate(page)['builds']})")
+
+
+@behaviour
+def bubble_ends_with_its_bar(page):
+    page.evaluate("Parts.motion.setSpeed(1)")
+    scroll_to(page, "#p4")
+    def held_then(js, label):
+        page.evaluate(f"Parts.bubble.hold({BAR4}, true)"); page.wait_for_timeout(150)
+        was = bstate(page)["up"]
+        page.evaluate(js); page.wait_for_timeout(120)
+        st = bstate(page)
+        tf = page.evaluate(f"{BAR4}.style.transform")
+        page.evaluate(f"Parts.bubble.hold({BAR4}, false)"); page.wait_for_timeout(50)
+        ok(was and not st["up"] and tf == "", f"1.5: the bubble ends {label} ({was}, {st['up']}, {tf!r})")
+    held_then(f"{BAR4}.closest('.pk-dock').classList.add('pk-searching'); 0", "when Search opens")
+    page.evaluate(f"{BAR4}.closest('.pk-dock').classList.remove('pk-searching'); 0")
+    held_then("window.dispatchEvent(new Event('resize')); 0", "on a resize or turn")
+    held_then("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; 0", "when the page is hidden")
+    # the bar taken off the page
+    page.evaluate(f"window.__b4 = {BAR4}; window.__p4 = __b4.parentElement; window.__n4 = __b4.nextSibling; 0")
+    page.evaluate("Parts.bubble.hold(__b4, true)"); page.wait_for_timeout(150)
+    page.evaluate("__b4.remove(); 0"); page.wait_for_timeout(120)
+    gone_ = page.evaluate("!Parts.bubble.state(__b4).up && getComputedStyle(Parts.lens.canvas).visibility === 'hidden'")
+    page.evaluate("Parts.bubble.hold(__b4, false); __p4.insertBefore(__b4, __n4); 0")
+    ok(gone_, "1.5: the bubble ends when its bar leaves the page")
+
+
+@behaviour
+def escape_and_dim(page):
+    page.evaluate("Parts.motion.setSpeed(1)")
+    page.evaluate("Parts.sheet({ title: 'One', html: '<p>one</p>' }); 0"); page.wait_for_timeout(400)
+    page.evaluate("Parts.sheet({ title: 'Two', html: '<p>two</p>' }); 0"); page.wait_for_timeout(400)
+    page.evaluate("window.__esc = 0; document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__esc++; }); 0")
+    page.keyboard.press("Escape"); page.wait_for_timeout(600)
+    n = page.evaluate("document.querySelectorAll('.pk-sheet').length")
+    ok(n == 1 and page.evaluate("window.__esc") == 0, f"1.5: Escape closes one overlay and stops there ({n} left open, {page.evaluate('window.__esc')} later listeners)")
+    page.keyboard.press("Escape"); page.wait_for_timeout(50)
+    pe = page.evaluate("[...document.querySelectorAll('.pk-dim')].map(d => d.classList.contains('pk-on') + ':' + getComputedStyle(d).pointerEvents)")
+    ok(pe and all(x == "false:none" for x in pe), f"1.5: a dim fading out stops catching taps ({pe})")
+    page.wait_for_timeout(600)
+    page.keyboard.press("Escape")
+    ok(page.evaluate("window.__esc") == 1, "1.5: with nothing open, Escape goes on to the page")
 
 
 def bubble_no_webgl(browser, url):

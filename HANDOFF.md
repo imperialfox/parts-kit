@@ -36,7 +36,7 @@
 
 **What's left**
 - Vocal Sessions Q69 pins 1.5.0 (same session).
-- **One thing for Ivan:** on GitHub, open the repo › Releases › *Draft a new release*, type the tag `v1.5.0` (target `main`), title "Parts kit 1.5.0", paste the 1.5.0 part of `CHANGELOG.md`, attach `parts-kit.css`, `parts-kit.js` and `SHA256SUMS.txt`, and publish.
+- **Published:** Ivan published the GitHub release `v1.5.0` ("Parts kit 1.5.0", tag on `3a4ea87`, with `parts-kit.css`, `parts-kit.js` and `SHA256SUMS.txt`) on 20 Dec 2026. It's the kit's first GitHub release; earlier versions have no tag. Claude sessions can't create releases, so this step stays Ivan's.
 
 ---
 

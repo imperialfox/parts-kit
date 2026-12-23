@@ -301,6 +301,7 @@ Menu items are `{ label, icon, red, disabled, value, sub }` or `'-'` for a gap. 
 - `parts-kit.css`, `parts-kit.js`: the kit. `SHA256SUMS.txt`: their checksums.
 - `samples/vocal-sessions.settings.js`: a full settings file for one app (decisions D01–D18).
 - `demo/`: the Parts gallery. `tools/`: check, value rule, bundle, plain page.
+- `SHARED.md`: devices, looks, text styles, part names and the note format, identical in the Prototype kit and the Atlas kit.
 - `HANDOFF.md`: what was approved and built. `docs/blueprint.md`: the plan and the decisions behind it.
 
 ## Licence

@@ -1,3 +1,25 @@
+# Handoff · Parts kit 1.5.1 · Bars start in place · 25 Dec 2026
+
+> **Render and Build:** Given by Ivan on 25 Dec 2026, 21:37 ("okay lets render it and build if no conflicts with other threads or others in the queue"), as the kit half of Vocal Sessions Q90 · Interface: Pill Opens in Place. Built by Claude. Released as **1.5.1** on 25 Dec 2026.
+
+**For:** Claude · **Job:** build · **Repo:** `imperialfox/parts-kit`, from 1.5.0 to 1.5.1.
+**Needed by:** Vocal Sessions Q90 (pins 1.5.1).
+
+**Scope:** a segmented control or tab bar that has just been drawn starts with its highlight on the picked item, instead of sliding over from the first. Taps and drags move it as before.
+
+## Debrief · 25 Dec 2026
+
+**What changed** (`parts-kit.js`)
+- `refreshBar()` places a bar it hasn't seen before with the highlight's transition off. `placeNew()` does it as the page changes, before the next paint, so the first item never shows.
+- An app that redraws its page on a tap replaces the control mid-slide. `selectBar()` now notes the last pick, and a control drawn again in place of that one (same label and items) carries on the slide with a negative transition delay. Without this, those taps would have jumped.
+- A bar drawn with its own `--pk-i` is left as before.
+
+**How it was checked:** `tools/check.py`, with the new `bars_start_in_place`. Everything passed except `Reduce Motion: a tap travels and appears on the short fade`, which also fails on 1.4.0 and 1.5.0 in this workspace's Chromium. Not tried in Safari.
+
+**What's left:** the GitHub release `v1.5.1`, which only Ivan can publish.
+
+---
+
 # Handoff · Parts kit 1.5.0 · Tab bar lag and kit fixes · 18 Dec 2026
 
 > **Render:** Approved by Ivan on 18 Dec 2026, 15:02 ("lets render the 3 blueprints thats ready, also the takes page, put them in order of priority"), for the kit half of the Singing project's `claude/vetted_fixes_blueprint.md` › 4 (items 1 to 5), every *Default if unanswered* taken.

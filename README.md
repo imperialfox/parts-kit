@@ -1,6 +1,6 @@
 # Parts kit
 
-![version](https://img.shields.io/badge/version-1.5.0-007aff)
+![version](https://img.shields.io/badge/version-1.5.1-007aff)
 
 **Current version:** 1.5.0 · 19 Dec 2026 · [changelog](CHANGELOG.md)
 
@@ -241,7 +241,7 @@ Numbers are the Parts gallery's. Every part sends `pk:` events that bubble (`pk:
 |---|---|---|---|
 | 21 | Switch | `.pk-switch` (`.on`) > `.pk-switch-knob`; `.pk-switch-row` | Tap, drag or flick (200 px/s); `pk:change { on }`. `Parts.setSwitch(el, on)`. |
 | 22 | Slider | `.pk-slider` (`data-min`, `data-max`, `data-step`, `data-value`) > `.pk-slider-track` > `.pk-slider-fill`, `.pk-slider-thumb` | Knob ×1.35 while held. `pk:input`, `pk:change { value }`. |
-| 23 | Segmented control | `.pk-seg` > `.pk-seg-ind` + buttons | `segmented.style`. `pk:change { index }`. `Parts.select(el, i)`. |
+| 23 | Segmented control | `.pk-seg` > `.pk-seg-ind` + buttons | `segmented.style`. `pk:change { index }`. `Parts.select(el, i)`. Just drawn, the knob starts on the picked button; drawn again just after a tap, it carries on its slide; give the bar its own `--pk-i` to start from there instead (1.5.1). |
 | 24 | Stepper | `.pk-stepper.pk-glass` (`data-value`, `data-min`, `data-max`, `data-step`) with `[data-step="-1"]`, `.pk-stepper-div`, `[data-step="1"]` | Shows its value in `.pk-stepper-value` or `[data-pk-value-of="#id"]`. `pk:change { value }`. |
 | 25 | Progress | `.pk-progress` > `i`; `Parts.html.spinner()`; `svg.pk-ring` with `.pk-ring-bg`, `.pk-ring-fg` (`pathLength="100"`) | Set `--pk-v` from 0 to 100. |
 | 26 | Search field | `.pk-search` (input + `.pk-field-clear`) | Measured: stretches about 7 pt and 2 pt when dragged. The dock's search field too. |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.1 · 25 Dec 2026
+
+*Bars start in place*
+
+- **Segmented control (part 23) and tab bar (part 4):** one that has just been drawn has its highlight on the picked item from the first frame. It used to be drawn on the first item and slide over, on every visit to a page and every time a page was drawn again. Tapping, dragging and `Parts.select()` move it as before.
+- A segmented control whose page is drawn again just after a tap carries on its slide where it was, in both directions. It used to start over from the first segment, or jump.
+- A bar drawn with its own `--pk-i` in its `style` still starts from there and slides on, for an app that wants to carry a slide across a redraw.
+- `tools/check.py`: both bars, just drawn and drawn again, in place from the first frame; a pick still slides, also when the bar is drawn again straight away or part way; a bar's own `--pk-i` kept.
+
 ## 1.5.0 · 19 Dec 2026
 
 *Tab bar lag and kit fixes*

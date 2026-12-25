@@ -1408,6 +1408,49 @@ def escape_and_dim(page):
     ok(page.evaluate("window.__esc") == 1, "1.5: with nothing open, Escape goes on to the page")
 
 
+@behaviour
+def bars_start_in_place(page):
+    page.evaluate("Parts.motion.setSpeed(1)")
+    where = page.evaluate("""async () => {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:20px;top:300px;width:320px;z-index:999';
+      document.body.append(host);
+      const cls = { seg: ['pk-seg', 'pk-seg-ind', ''], tab: ['pk-tabbar', 'pk-tab-ind', 'pk-tab'] };
+      const html = (kind, on, own) => `<div class="${cls[kind][0]}"${own === undefined ? '' : ` style="--pk-n:4;--pk-i:${own}"`}><span class="${cls[kind][1]}"></span>` +
+        [0, 1, 2, 3].map((i) => `<button class="${cls[kind][2]}${i === on ? ' on' : ''}">${i}</button>`).join('') + '</div>';
+      const at = () => parseFloat(getComputedStyle(host.querySelector('[class$="-ind"]')).translate) || 0;
+      const watch = async (n) => { const o = []; for (let i = 0; i < n; i++) { await new Promise(requestAnimationFrame); o.push(at()); } return o; };
+      const out = {};
+      for (const kind of ['seg', 'tab']) {
+        host.innerHTML = html(kind, 2); void host.offsetWidth; out[kind] = await watch(12);
+        host.innerHTML = html(kind, 3); void host.offsetWidth; out[kind + 'Again'] = await watch(12);
+      }
+      host.innerHTML = html('seg', 2); await watch(3);
+      Parts.select(host.querySelector('.pk-seg'), 0); out.tap = await watch(40);
+      for (const [name, wait] of [['redraw', 0], ['redrawLater', 120]]) {
+        host.innerHTML = html('seg', 3); await watch(3);
+        Parts.select(host.querySelector('.pk-seg'), 1);
+        const before = wait ? await watch(8) : [300];
+        host.innerHTML = html('seg', 1); void host.offsetWidth;
+        out[name] = [before[before.length - 1], ...await watch(40)];
+      }
+      await new Promise((r) => setTimeout(r, 400));
+      host.innerHTML = html('seg', 3); out.later = await watch(3);
+      host.innerHTML = html('seg', 2, 0); void host.offsetWidth; out.own = await watch(3);
+      host.remove();
+      return out;
+    }""")
+    for k, want, what in (("seg", 200, "a segmented control just drawn"), ("segAgain", 300, "one drawn again on another segment"),
+                          ("tab", 200, "a tab bar just drawn"), ("tabAgain", 300, "a tab bar drawn again on another tab")):
+        ok(all(v == want for v in where[k]), f"1.5.1: {what} has its highlight on the pick from the first frame ({where[k][:4]})")
+    ok(any(5 < v < 195 for v in where["tap"]) and where["tap"][-1] < 5, f"1.5.1: picking another segment still slides ({[round(v) for v in where['tap'][:6]]})")
+    for k in ("redraw", "redrawLater"):
+        v = where[k]
+        ok(v[1] > 110 and abs(v[1] - v[0]) < 75 and max(v) <= 301 and abs(v[-1] - 100) < 5, f"1.5.1: drawn again just after a pick, the slide carries on ({k}: {[round(x) for x in v[:6]]})")
+    ok(all(v == 300 for v in where["later"]), f"1.5.1: drawn again once the slide is over, it's just in place ({where['later']})")
+    ok(where["own"][0] < 150, f"1.5.1: a bar drawn with its own --pk-i starts from there ({where['own']})")
+
+
 def bubble_no_webgl(browser, url):
     print("Bubble without WebGL")
     vp, mobile, dev = DEVICES["iphone"]

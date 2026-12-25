@@ -1,4 +1,4 @@
-/* Parts kit 1.5.0 · one set of Liquid Glass parts for any app or prototype. MIT licence.
+/* Parts kit 1.5.1 · one set of Liquid Glass parts for any app or prototype. MIT licence.
    Numbers from sdegenaar/liquid_glass_widgets (MIT), measured against iOS where marked.
 
    Use: load parts-kit.css and this file, then your settings file:  Parts.settings({ app: 'My app', … })
@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   if (window.Parts && window.Parts.version) return;
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const doc = document;
   const html = doc.documentElement;
 
@@ -732,9 +732,30 @@
   const itemsOf = (bar) => $$(bar.classList.contains('pk-tabbar') ? ':scope > .pk-tab' : ':scope > button', bar);
   const indOf = (bar) => bar.querySelector(':scope > .pk-tab-ind, :scope > .pk-seg-ind');
   const squishy = (bar) => bar.classList.contains('pk-seg') && S.segmented.style === 'squish';
+  // (1.5.1) a bar just drawn starts with its highlight on the picked item: placed the first time with its transition
+  // off, so it doesn't slide over from the first. A bar drawn with its own --pk-i (to slide on from there) keeps that.
+  // A segmented control drawn again just after a pick, in place of the one that was tapped, carries on its slide: from
+  // the same segment, as far along as it was (a transition delay of minus the time gone)
+  const placed = new WeakSet();
+  let picked = null; // the last pick: { bar, from, t, sig }
+  const barSig = (bar) => (bar.getAttribute('aria-label') || '') + '|' + itemsOf(bar).map((t) => t.textContent).join('|');
+  const slidOn = (bar) => picked && !picked.bar.isConnected && bar.classList.contains('pk-seg') && performance.now() - picked.t < 3000 && picked.sig === barSig(bar);
   function refreshBar(bar) {
     const its = itemsOf(bar);
     if (!its.length) return;
+    const k = !placed.has(bar) && bar.style.getPropertyValue('--pk-i') === '' ? indOf(bar) : null;
+    placed.add(bar);
+    const was = k && k.style.transition;
+    if (k) {
+      k.style.transition = 'none';
+      if (slidOn(bar)) {
+        bar.style.setProperty('--pk-n', its.length);
+        bar.style.setProperty('--pk-i', picked.from);
+        void getComputedStyle(k).translate;
+        k.style.transition = was;
+        k.style.transitionDelay = (picked.t - performance.now()).toFixed(0) + 'ms';
+      }
+    }
     let i = its.findIndex((t) => t.classList.contains('on'));
     if (i < 0) {
       i = 0;
@@ -743,12 +764,18 @@
     bar.style.setProperty('--pk-n', its.length);
     bar.style.setProperty('--pk-i', i);
     its.forEach((t, j) => t.setAttribute(bar.classList.contains('pk-tabbar') ? 'aria-selected' : 'aria-pressed', String(j === i)));
+    if (k) {
+      void getComputedStyle(k).translate; // it's there now, before the transition comes back
+      k.style.transitionDelay = '';
+      k.style.transition = was;
+    }
   }
   function selectBar(bar, i, quiet) {
     const its = itemsOf(bar);
     if (!its[i]) return;
     const was = its.findIndex((t) => t.classList.contains('on'));
     its.forEach((t, j) => t.classList.toggle('on', j === i));
+    if (was !== i) picked = { bar, from: was, t: performance.now(), sig: barSig(bar) };
     refreshBar(bar);
     if (squishy(bar) && was !== i && motion.on()) {
       const k = indOf(bar);
@@ -834,6 +861,7 @@
     const i = ev.type === 'pointercancel' ? itemsOf(bar).findIndex((t) => t.classList.contains('on')) : d.moved ? nearestItem(bar, barX(bar, ev)) : d.start;
     k.classList.remove('pk-drag');
     selectBar(bar, i);
+    if (d.moved) picked = null; // (1.5.1) a dragged knob didn't set off from a segment
     under(bar, i);
     later(() => {
       if (barDrag && barDrag.bar === bar) return;
@@ -865,7 +893,13 @@
       requestAnimationFrame(refreshAll);
     }
   };
-  if (window.MutationObserver) new MutationObserver(queueRefresh).observe(doc.documentElement, { childList: true, subtree: true });
+  // (1.5.1) a new bar is placed before the page is next painted; everything else waits for the next frame
+  const liveBars = [doc.getElementsByClassName('pk-tabbar'), doc.getElementsByClassName('pk-seg')];
+  const placeNew = () => {
+    for (const list of liveBars) for (const bar of list) if (!placed.has(bar)) refreshBar(bar);
+    queueRefresh();
+  };
+  if (window.MutationObserver) new MutationObserver(placeNew).observe(doc.documentElement, { childList: true, subtree: true });
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', refreshAll);
   else queueRefresh();
 

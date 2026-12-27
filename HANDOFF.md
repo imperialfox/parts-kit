@@ -1,7 +1,7 @@
 # Handoff · Parts kit 1.6.0 · Focus and Sheet Rise · 27 Dec 2026
 
 > **Render:** Approved by Ivan on 27 Dec 2026, 18:51 ("okay render it and build"), for the scope below, with every default taken.
-> **Build:** asked for in the same message; not started. It gets its own thread.
+> **Build:** Given by Ivan in the same message. Built by Claude. Released as **1.6.0** on 27 Dec 2026.
 > **The rule for every kit version:** Render approves a named scope only.
 
 **For:** Claude · **Job:** build · **Repo:** `imperialfox/parts-kit`, from 1.5.1 (`f63e428`) to 1.6.0. No Q number: it belongs to no app.
@@ -33,6 +33,41 @@ Any change of look; menus and popovers; the page-wide watchers (measured in 1.5.
 **Tried in a scratch copy** (on 1.5.1, headless Chromium): the rise goes 838, 771, 670, 594 to 492 pt; Suki 2.50.2's sheets and alerts kept 14 of 14 Tabs and gave focus back at 402, 820 and 1440 wide. Not tried: Safari, real VoiceOver, covers and action sheets.
 
 **Effort guess:** light to medium.
+
+## Debrief · 27 Dec 2026
+
+**What changed** (`parts-kit.js`, two rules in `parts-kit.css`)
+- `holdFocus()` (public as `Parts.focus.hold`) is called by `sheet()`, `cover()`, `choices()` and `confirmBox()` as they open; the call it returns runs in each `close()`, before `pk:close` and `onClose`.
+- Without an `opener`, a tap newer than the last focus change wins over what has focus, so Safari gives back to the tapped button and not to a field used earlier.
+- Focus is given back at once, then tried again just after and as the overlay leaves the page, only if it was lost meanwhile and nothing was tapped or typed. That covers an app that redraws its page as it closes.
+- Tab is moved by the kit rather than left to the browser, since Safari on a Mac skips buttons by default. Date and time fields keep the browser's Tab between their parts.
+- The sheet is measured and put in its starting place with its transition off. The same fault had also stopped the Reduce Motion fade on fitted sheets.
+
+**Decided along the way** (inside the scope)
+1. **A menu or popover over a sheet pauses the sheet's hold** (`freeFocus()`). With `aria-modal` on the sheet, VoiceOver and Tab could no longer have reached the menu's rows.
+2. **No ring after a tap:** `data-pk-held` and `data-pk-quiet` keep focus rings off the overlay, and off the opener unless a keyboard was used, so nothing looks different.
+3. `Parts.focus.hold` also takes `name`, and adds `role="dialog"` if the overlay has no role.
+
+**How it was checked**
+- `tools/check.py`'s checks, all run once, in four parts: everything passed except the known `Reduce Motion: a tap travels and appears on the short fade`.
+- New: `focus_each_overlay`, `focus_openers`, `focus_stacked`, `focus_hold_own`, `sheet_rise`. The first two and the last were also run against 1.5.1, where they fail, as they should.
+- Screenshots of a sheet, a sheet with stops, a cover, an action sheet and both alerts, light and dark, against 1.5.1: the only difference is the version number written on the gallery page.
+- Not tried: Safari and real VoiceOver.
+
+**For an app pinning this**
+- Pass `opener` as a function if the app redraws its page, and drop any patch that restarts a sheet's rise.
+- An app's own overlays: hold the new element before letting go of the old when redrawing.
+- Coming from 1.3 or earlier, the Liquid Glass tab bar bubble is on by default: `tabBar: { bubble: false }` keeps the old one.
+
+- The Parts gallery (artifact `174c215e-…`) republished on 1.6.0 as version `1798398522-b210`; its page id is unchanged, so notes keep their place.
+
+**For your iPhone** (once an app pins 1.6.0)
+1. With VoiceOver on, open a sheet and swipe through it: it stays in the sheet.
+2. Close it: VoiceOver is back on what you tapped.
+3. Open a sheet without VoiceOver: no keyboard pops up and no ring shows.
+4. A short sheet slides up from the bottom.
+
+**What's left:** the GitHub release `v1.6.0`, which only Ivan can publish.
 
 ---
 

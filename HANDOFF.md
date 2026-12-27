@@ -1,3 +1,41 @@
+# Handoff · Parts kit 1.6.0 · Focus and Sheet Rise · 27 Dec 2026
+
+> **Render:** Approved by Ivan on 27 Dec 2026, 18:51 ("okay render it and build"), for the scope below, with every default taken.
+> **Build:** asked for in the same message; not started. It gets its own thread.
+> **The rule for every kit version:** Render approves a named scope only.
+
+**For:** Claude · **Job:** build · **Repo:** `imperialfox/parts-kit`, from 1.5.1 (`f63e428`) to 1.6.0. No Q number: it belongs to no app.
+**Needed by:** Suki Q40 · Interface: Kit 1.6.0, Zoom and Contrast (pins 1.6.0, from 1.2.0).
+**Prototype:** [Parts kit 1.6](https://claude.ai/artifact/562kis6bavSwzD8VerdBnm). **Long notes and a scratch diff to start from:** the Suki project's files, `parts-kit-1.6/`.
+
+**Goal:** whatever the kit opens holds the keyboard and VoiceOver, and a sheet that fits its content rises on its own.
+
+## Agreed
+
+1. **Focus in, kept in, given back** for sheets (41, 42), full-screen covers (43), action sheets (47) and alerts (48), and their `'sheet'` versions. Focus goes to the overlay itself, so no keyboard pops up and Enter can't press a red button. Tab and Shift+Tab go round inside the newest one. Closing gives focus back to the opener, unless the app has already moved it.
+2. **`opener`,** an element or a function that finds it, on each of those calls, because an app may redraw its page. Without it: what had focus, or was last tapped (Safari doesn't focus a tapped button).
+3. **`aria-modal`, a name and, for an alert, its message** on each of them.
+4. **`Parts.focus.hold(el, { opener })`** gives an app's own overlays the same, and returns the call that lets go. `Parts.focus.tapped` is what was last tapped.
+5. **The rise fix:** measuring a sheet that fits its content no longer starts its rise from where it ends. Today it's at its final place 45 ms after opening and never moves.
+6. **Release files:** version 1.6.0, changelog, README (parts 41 to 43, 47, 48, a Focus section, Other calls), checksums, the gallery republished, this handoff's Debrief, one receipt.
+
+**Defaults taken:** menus and popovers wait, as they need arrow keys (a separate plan) · the page behind isn't made `inert`, so an app's own warning over a sheet can still be tapped.
+
+## Out of scope
+
+Any change of look; menus and popovers; the page-wide watchers (measured in 1.5.0, about 0.03 ms a frame); Vocal Sessions (it gets this when it pins 1.6.0).
+
+## Done when
+
+- `tools/check.py` passes, with checks for: focus in, 14 Tabs each way staying in, and focus given back, for each overlay kind; an opener redrawn meanwhile; an alert over a sheet handing back to the sheet; an app's own field keeping its focus; `Parts.focus.hold`; the rise sampled over time, and only a fade under Reduce Motion.
+- Known before this: `Reduce Motion: a tap travels and appears on the short fade` fails since 1.4.0 in Claude's workspace Chromium.
+
+**Tried in a scratch copy** (on 1.5.1, headless Chromium): the rise goes 838, 771, 670, 594 to 492 pt; Suki 2.50.2's sheets and alerts kept 14 of 14 Tabs and gave focus back at 402, 820 and 1440 wide. Not tried: Safari, real VoiceOver, covers and action sheets.
+
+**Effort guess:** light to medium.
+
+---
+
 # Handoff · Parts kit 1.5.1 · Bars start in place · 25 Dec 2026
 
 > **Render and Build:** Given by Ivan on 25 Dec 2026, 21:37 ("okay lets render it and build if no conflicts with other threads or others in the queue"), as the kit half of Vocal Sessions Q90 · Interface: Pill Opens in Place. Built by Claude. Released as **1.5.1** on 25 Dec 2026.

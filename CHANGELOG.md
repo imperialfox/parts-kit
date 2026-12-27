@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.6.0 · 27 Dec 2026
+
+*Focus and sheet rise*
+
+**Focus (sheets 41 and 42, cover 43, action sheet 47, alert 48)**
+- Whatever is open holds the keyboard and VoiceOver. Focus goes to the overlay itself, Tab and Shift+Tab go round inside the newest one, and closing gives focus back to what opened it. It used to stay on the page behind.
+- An alert over a sheet hands back to the sheet. A sheet closed from under an alert leaves focus in the alert, which then gives it to what opened the sheet.
+- New option `opener` on `Parts.sheet`, `Parts.cover`, `Parts.choices` and `Parts.confirm`: an element, or a function that finds it, for an app that redraws its page. Without it: what was last tapped or had focus.
+- Each one is `aria-modal` and named, and an alert's message is read out with it.
+- No change of look: the overlay shows no focus ring, and what gets focus back shows one only when a keyboard was used.
+
+**Sheets (41, 42)**
+- A sheet that fits its content now rises from below the screen. Measuring it had started the rise from where it ends, so it just appeared. Under Reduce Motion it now fades in, which the same fault had also stopped.
+
+**Calls**
+- `Parts.focus.hold(el, { opener, name })` holds focus in an app's own overlay and returns the call that lets go. `Parts.focus.tapped` is what was last tapped.
+
+**Not in this version**
+- Menus and popovers don't hold focus (they need arrow keys). One opened over a sheet pauses the sheet's hold, so its rows can still be reached.
+
+**Also**
+- `tools/check.py`: each overlay taking focus, keeping 14 Tabs each way and giving it back, tapped and by keyboard; openers redrawn, never focused, or replaced by the app's own choice; overlays over a sheet; `Parts.focus.hold`; the rise sampled over time, and only a fade under Reduce Motion.
+
 ## 1.5.1 · 25 Dec 2026
 
 *Bars start in place*

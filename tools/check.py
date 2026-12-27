@@ -23,6 +23,9 @@ Usage: python tools/check.py [shots-folder]        (needs Python and Playwright:
    cancelled drag goes back and a quick flick lands under the finger; a lost and restored WebGL context; the bubble
    ending with its bar, Search, a resize and a hidden page; Escape closing one overlay; a fading dim letting taps through
    (in 4, bubble_picture_once, bubble_cancel_and_flick, bubble_context_lost, bubble_ends_with_its_bar, escape_and_dim).
+   Focus and the rise (1.6): every overlay takes focus, keeps 14 Tabs each way and gives focus back; openers redrawn,
+   never focused or chosen by the app; overlays over overlays, and menus over a sheet; Parts.focus.hold; a fitted sheet
+   rising over time, and only fading under Reduce Motion (in 4, focus_* and sheet_rise).
 4. Every behaviour, and every setting both ways (BEHAVIOURS below).
 Prints each problem and exits 1 if there are any.
 """
@@ -1449,6 +1452,249 @@ def bars_start_in_place(page):
         ok(v[1] > 110 and abs(v[1] - v[0]) < 75 and max(v) <= 301 and abs(v[-1] - 100) < 5, f"1.5.1: drawn again just after a pick, the slide carries on ({k}: {[round(x) for x in v[:6]]})")
     ok(all(v == 300 for v in where["later"]), f"1.5.1: drawn again once the slide is over, it's just in place ({where['later']})")
     ok(where["own"][0] < 150, f"1.5.1: a bar drawn with its own --pk-i starts from there ({where['own']})")
+
+
+FOCUS_KINDS = {
+    # each overlay the kit opens: (how it's opened, its selector)
+    "41 sheet": ("Parts.sheet({ title: 'T', html: H })", ".pk-sheet"),
+    "42 sheet with stops": ("Parts.sheet({ title: 'T', key: 'filters', html: H })", ".pk-sheet"),
+    "43 cover": ("Parts.cover({ title: 'T', html: H })", ".pk-cover"),
+    "47 action sheet": ("Parts.choices({ title: 'T', actions: [{ label: 'One' }, { label: 'Two', red: true }] })", ".pk-actions"),
+    "48 alert": ("Parts.confirm({ title: 'T', message: 'Gone for good.', action: 'Delete' })", ".pk-alert"),
+    "48 alert, three buttons": ("Parts.confirm({ title: 'T', message: 'Gone for good.', actions: [{ label: 'One' }, { label: 'Two', red: true }] })", ".pk-alert"),
+}
+FOCUS_PAGE = """() => {
+  window.H = '<p>Some text</p><button id="f-a">A</button><input id="f-b" value="b"><button id="f-c">C</button>';
+  const box = document.createElement('div'); box.id = 'f-box'; box.style.cssText = 'position:fixed;left:0;top:0;z-index:50';
+  box.innerHTML = '<button id="f-open">Open</button><button id="f-other">Other</button><input id="f-field">'; document.body.append(box);
+  document.querySelector('#f-open').addEventListener('click', () => window.opens && window.opens());
+  window.at = () => { const a = document.activeElement; return !a || a === document.body ? 'body' : a.id || a.dataset.name || a.className; };
+  window.inside = (s) => { const e = document.querySelector(s + ':not(.pk-leaving)'), a = document.activeElement; return !!e && e.contains(a); };
+  window.isIt = (s) => document.querySelector(s + ':not(.pk-leaving)') === document.activeElement;
+}"""
+
+
+def tabs(page, sel, key, n=14):
+    """Press Tab n times: how many landed inside, and where."""
+    seen = []
+    for _ in range(n):
+        page.keyboard.press(key)
+        seen.append(page.evaluate(f"inside('{sel}') ? at() : 'OUT ' + at()"))
+    return sum(not s.startswith("OUT") for s in seen), seen
+
+
+@behaviour
+def focus_each_overlay(page):
+    """1.6: every overlay takes focus itself, keeps 14 Tabs each way, and gives focus back; tapped and by keyboard."""
+    page.evaluate("Parts.motion.setSpeed(0)")
+    page.evaluate(FOCUS_PAGE)
+    variants = [(k, js, sel, None) for k, (js, sel) in FOCUS_KINDS.items()]
+    variants += [("47 as a sheet", FOCUS_KINDS["47 action sheet"][0], ".pk-sheet", {"choices": "sheet"}),
+                 ("48 as a sheet", FOCUS_KINDS["48 alert"][0], ".pk-sheet", {"confirm": "sheet"})]
+    for name, js, sel, setting in variants:
+        if setting:
+            page.evaluate("s => { Parts.settings(s); }", setting)
+        page.evaluate(f"window.opens = () => {{ {js}; }}; 0")
+        for how in ("tap", "key"):
+            label = f"1.6 · {name} · {how}"
+            if how == "tap":
+                page.click("#f-open")
+            else:
+                page.focus("#f-open"); page.keyboard.press("Enter")
+            ok(page.evaluate(f"isIt('{sel}')"), f"{label}: focus goes to the overlay itself ({page.evaluate('at()')})")
+            a = page.evaluate(f"""(() => {{ const e = document.querySelector('{sel}:not(.pk-leaving)'), d = e.getAttribute('aria-describedby');
+              return {{ modal: e.getAttribute('aria-modal'), role: e.getAttribute('role'), name: e.getAttribute('aria-label'), says: d && document.getElementById(d).textContent, ring: getComputedStyle(e).outlineStyle }}; }})()""")
+            ok(a["modal"] == "true" and a["name"] == "T" and a["ring"] == "none" and a["role"] in ("dialog", "alertdialog"), f"{label}: modal, named, no ring ({a})")
+            if name.startswith("48"):
+                ok(a["says"] == "Gone for good.", f"{label}: the alert's message is read out ({a['says']})")
+            n1, s1 = tabs(page, sel, "Tab")
+            n2, s2 = tabs(page, sel, "Shift+Tab")
+            ok(n1 == 14 and len(set(s1)) > 1, f"{label}: 14 Tabs stay inside ({n1}: {s1})")
+            ok(n2 == 14 and len(set(s2)) == len(set(s1)), f"{label}: 14 Shift+Tabs stay inside ({n2}: {s2})")
+            page.keyboard.press("Escape")
+            ok(page.evaluate("at()") == "f-open", f"{label}: focus goes back to what opened it ({page.evaluate('at()')})")
+            ok(gone(page, sel) and page.evaluate("at()") == "f-open", f"{label}: and stays there once it's gone")
+        if setting:
+            page.evaluate("Parts.settings({ choices: 'actionSheet', confirm: 'alert' }); 0")
+    # Shift+Tab straight after opening goes to the last thing in it
+    page.evaluate("window.opens = () => { Parts.sheet({ title: 'T', html: H }); }; 0"); page.click("#f-open")
+    page.keyboard.press("Shift+Tab")
+    ok(page.evaluate("at()") == "f-c", f"1.6: Shift+Tab from the sheet itself goes to its last button ({page.evaluate('at()')})")
+    # Enter as it opens presses nothing
+    page.evaluate("Parts.closeAll()"); page.wait_for_timeout(100)
+    page.evaluate("window.got = 'pending'; Parts.confirm({ title: 'T' }).then(v => { window.got = v; }); 0")
+    page.keyboard.press("Enter"); page.wait_for_timeout(50)
+    ok(page.evaluate("window.got") == "pending", "1.6: Enter as an alert opens can't press its red button")
+    page.evaluate("Parts.closeAll()")
+    # a tap leaves no ring on the opener as it gets focus back; a keyboard does
+    page.evaluate("Parts.closeAll()"); page.wait_for_timeout(100)
+    page.click("#f-open"); page.click(".pk-sheet .pk-sheet-close")
+    r = page.evaluate("[at(), getComputedStyle(document.activeElement).outlineStyle]")
+    page.focus("#f-open"); page.keyboard.press("Enter"); page.keyboard.press("Escape")
+    r2 = page.evaluate("[at(), getComputedStyle(document.activeElement).outlineStyle]")
+    ok(r == ["f-open", "none"] and r2[0] == "f-open" and r2[1] != "none", f"1.6: focus given back shows a ring only with a keyboard ({r}, {r2})")
+    # how the overlay is marked is taken off as it closes
+    left = page.evaluate("(() => { const c = Parts.sheet({ title: 'T', html: H }); c.close(); return ['aria-modal', 'data-pk-held'].filter(k => c.el.hasAttribute(k)); })()")
+    ok(left == [], f"1.6: a closing overlay is no longer modal ({left})")
+
+
+@behaviour
+def focus_openers(page):
+    """1.6: who gets focus back: an opener redrawn meanwhile, one a browser didn't focus, a field, one the app chose."""
+    page.evaluate("Parts.motion.setSpeed(0)")
+    page.evaluate(FOCUS_PAGE)
+    redraw = "document.querySelector('#f-other').outerHTML = '<button id=\"f-other\" data-new=\"1\">Other</button>'"
+    # opener as a function: redrawn while it's open, in onClose, and just after
+    for when in ("open", "onClose", "after", "later"):
+        page.evaluate(f"document.querySelector('#f-other').removeAttribute('data-new'); window.c = Parts.sheet({{ title: 'T', html: H, opener: () => document.querySelector('#f-other'), onClose: () => {{ if ('{when}' === 'onClose') {redraw}; }} }}); 0")
+        if when == "open":
+            page.evaluate(redraw)
+        page.evaluate(f"c.close(); if ('{when}' === 'after') Promise.resolve().then(() => {{ {redraw}; }}); 0")
+        if when == "later":
+            page.wait_for_timeout(10); page.evaluate(redraw)
+        page.wait_for_timeout(450)
+        r = page.evaluate("[at(), document.activeElement.dataset.new]")
+        ok(r == ["f-other", "1"], f"1.6: an opener redrawn ({when}) still gets focus back ({r})")
+    # opener as an element; and one the page can't use until the app's onClose
+    page.evaluate("window.c = Parts.sheet({ title: 'T', html: H, opener: document.querySelector('#f-other') }); c.close(); 0")
+    ok(page.evaluate("at()") == "f-other", "1.6: opener can be an element")
+    page.evaluate("window.box = document.querySelector('#f-box'); box.inert = true; window.c = Parts.sheet({ title: 'T', html: H, opener: document.querySelector('#f-other'), onClose: () => { box.inert = false; } }); c.close(); 0")
+    page.wait_for_timeout(50)
+    ok(page.evaluate("at()") == "f-other", f"1.6: an opener the app frees in onClose gets focus ({page.evaluate('at()')})")
+    # a browser that doesn't focus a tapped button (Safari): the last tapped, not a field focused earlier
+    page.evaluate("document.querySelector('#f-open').addEventListener('mousedown', e => e.preventDefault()); window.opens = () => { window.c = Parts.sheet({ title: 'T', html: H }); }; document.activeElement.blur()")
+    page.click("#f-open")
+    ok(page.evaluate("Parts.focus.tapped && Parts.focus.tapped.id") == "f-open", "1.6: Parts.focus.tapped is what was last tapped")
+    page.keyboard.press("Escape")
+    ok(page.evaluate("at()") == "f-open", f"1.6: a tapped button that never had focus gets it back ({page.evaluate('at()')})")
+    page.focus("#f-field"); page.click("#f-open"); page.keyboard.press("Escape")
+    ok(page.evaluate("at()") == "f-open", f"1.6: and before a field that had focus earlier ({page.evaluate('at()')})")
+    # the app has moved focus itself: left alone, straight away and later
+    page.click("#f-open"); page.evaluate("document.querySelector('#f-field').focus(); c.close(); 0"); page.wait_for_timeout(450)
+    ok(page.evaluate("at()") == "f-field", f"1.6: focus the app has moved is left there ({page.evaluate('at()')})")
+    page.click("#f-open"); page.evaluate("c.close(); document.querySelector('#f-field').focus(); 0"); page.wait_for_timeout(450)
+    ok(page.evaluate("at()") == "f-field", f"1.6: also when it moves it just after ({page.evaluate('at()')})")
+    # nothing to give it back to: no focus left in what's gone
+    page.evaluate("window.c = Parts.sheet({ title: 'T', html: H, opener: () => null }); c.close(); 0")
+    ok(page.evaluate("at()") == "body", f"1.6: with no opener, focus just leaves ({page.evaluate('at()')})")
+
+
+@behaviour
+def focus_stacked(page):
+    """1.6: overlays over overlays. The newest holds focus and hands back to the one under it."""
+    page.evaluate("Parts.motion.setSpeed(0)")
+    page.evaluate(FOCUS_PAGE)
+    page.evaluate("window.opens = () => { window.one = Parts.sheet({ title: 'One', html: H }); document.querySelector('#f-a').addEventListener('click', () => window.next()); }; 0")
+    second = {
+        "alert": ("Parts.confirm({ title: 'Two' })", ".pk-alert"),
+        "action sheet": ("Parts.choices({ title: 'Two', actions: [{ label: 'One' }] })", ".pk-actions"),
+        "cover": ("Parts.cover({ title: 'Two', html: '<button>x</button>' })", ".pk-cover"),
+        "sheet": ("Parts.sheet({ title: 'Two', name: 'Two', html: '<button>x</button>' })", ".pk-sheet[data-name=Two]"),
+    }
+    for name, (js, sel) in second.items():
+        page.evaluate(f"window.next = () => {{ {js}; }}; 0")
+        page.click("#f-open"); page.click("#f-a")
+        n, s = tabs(page, sel, "Tab")
+        ok(n == 14, f"1.6: {name} over a sheet: 14 Tabs stay in the newest ({n}: {s})")
+        page.keyboard.press("Escape")
+        ok(page.evaluate("at()") == "f-a", f"1.6: {name} over a sheet hands back to the button in the sheet ({page.evaluate('at()')})")
+        page.wait_for_timeout(450)
+        n, s = tabs(page, ".pk-sheet", "Tab")
+        ok(n == 14 and page.evaluate("one.el.getAttribute('aria-modal')") == "true", f"1.6: after the {name}, the sheet holds focus again ({n}: {s})")
+        page.keyboard.press("Escape")
+        ok(page.evaluate("at()") == "f-open", f"1.6: and then the page's button ({page.evaluate('at()')})")
+        page.wait_for_timeout(450)
+    # the button in the sheet redrawn while the alert is up: focus goes to the sheet, not the page
+    page.evaluate("window.next = () => { Parts.confirm({ title: 'Two' }); }; 0")
+    page.click("#f-open"); page.click("#f-a"); page.evaluate("one.body.innerHTML = H; 0"); page.keyboard.press("Escape"); page.wait_for_timeout(450)
+    ok(page.evaluate("isIt('.pk-sheet')"), f"1.6: with its button gone, focus waits on the sheet ({page.evaluate('at()')})")
+    page.evaluate("Parts.closeAll()"); page.wait_for_timeout(450)
+    # the sheet closed from under the alert: the alert keeps focus, then the page's button gets it
+    page.click("#f-open"); page.click("#f-a"); page.evaluate("one.close(); 0"); page.wait_for_timeout(450)
+    ok(page.evaluate("inside('.pk-alert')"), f"1.6: a sheet closed from under an alert leaves focus in the alert ({page.evaluate('at()')})")
+    page.keyboard.press("Escape")
+    ok(page.evaluate("at()") == "f-open", f"1.6: which then gives it to what opened the sheet ({page.evaluate('at()')})")
+    page.wait_for_timeout(450)
+    # all at once
+    page.click("#f-open"); page.click("#f-a"); page.evaluate("Parts.closeAll()"); page.wait_for_timeout(450)
+    ok(page.evaluate("at()") == "f-open", f"1.6: closeAll() ends on the page's button ({page.evaluate('at()')})")
+    # one after another: the second gives back to what opened the first
+    page.evaluate("window.next = () => { one.close(); Parts.sheet({ title: 'Two', html: H }); }; 0")
+    page.click("#f-open"); page.click("#f-a"); page.wait_for_timeout(450)
+    ok(page.evaluate("isIt('.pk-sheet')"), f"1.6: a sheet that takes another's place holds focus ({page.evaluate('at()')})")
+    page.keyboard.press("Escape"); page.wait_for_timeout(450)
+    ok(page.evaluate("at()") == "f-open", f"1.6: and gives it back to the page's button ({page.evaluate('at()')})")
+    # a menu or popover over a sheet isn't held (they wait for arrow keys): its rows stay reachable, as before 1.6
+    for js, sel in (("Parts.menu(document.querySelector('#f-a'), [{ label: 'M1' }, { label: 'M2' }])", ".pk-menu"), ("Parts.popover(document.querySelector('#f-a'), '<button>P</button>')", ".pk-popover")):
+        page.evaluate(f"window.next = () => {{ window.two = {js}; }}; 0")
+        page.click("#f-open"); page.click("#f-a")
+        modal = page.evaluate("one.el.hasAttribute('aria-modal')")
+        n, s = tabs(page, sel, "Tab", 6)
+        ok(not modal and n > 0, f"1.6: {sel} over a sheet can be reached ({modal}, {s})")
+        page.evaluate("two.close()"); page.wait_for_timeout(450)
+        n, s = tabs(page, ".pk-sheet", "Tab")
+        ok(n == 14 and page.evaluate("one.el.getAttribute('aria-modal')") == "true", f"1.6: the sheet holds focus again after {sel} ({n}: {s})")
+        page.evaluate("Parts.closeAll()"); page.wait_for_timeout(450)
+
+
+@behaviour
+def focus_hold_own(page):
+    """1.6: Parts.focus.hold for an app's own overlay, and what Tab does with fields, radios and hidden things."""
+    page.evaluate("Parts.motion.setSpeed(0)")
+    page.evaluate(FOCUS_PAGE)
+    page.evaluate("""() => { const d = window.own = document.createElement('div'); d.id = 'own'; d.style.cssText = 'position:fixed;left:0;top:60px;z-index:60;background:#fff';
+      d.innerHTML = '<button id="o1">1</button><button disabled>off</button><button style="display:none">none</button><button style="visibility:hidden">hid</button><button tabindex="-1" id="skip">skip</button>' +
+        '<input id="o2" value="abc"><input type="radio" name="r" id="r1"><input type="radio" name="r" id="r2" checked><input type="radio" name="r" id="r3">';
+      document.body.append(d); }""")
+    page.focus("#f-other")
+    page.evaluate("window.letGo = Parts.focus.hold(own, { opener: () => document.querySelector('#f-other'), name: 'Mine' }); 0")
+    a = page.evaluate("[at(), own.getAttribute('aria-modal'), own.getAttribute('role'), own.getAttribute('aria-label'), getComputedStyle(own).outlineStyle]")
+    ok(a == ["own", "true", "dialog", "Mine", "none"], f"1.6: Parts.focus.hold holds an app's own overlay ({a})")
+    n, s = tabs(page, "#own", "Tab", 6)
+    ok(s == ["o1", "o2", "r2"] * 2, f"1.6: Tab stops at what can be used, once for a radio group, and wraps ({s})")
+    n, s = tabs(page, "#own", "Shift+Tab", 6)
+    ok(s == ["o2", "o1", "r2"] * 2, f"1.6: and backwards ({s})")
+    page.click("#skip"); page.keyboard.press("Tab")
+    ok(page.evaluate("at()") == "o2" and page.evaluate("getSelection().toString()") == "abc", f"1.6: from something Tab skips, it carries on from there, and selects a field's text ({page.evaluate('at()')})")
+    page.evaluate("letGo(); letGo(); 0")
+    a = page.evaluate("[at(), own.hasAttribute('aria-modal'), own.hasAttribute('tabindex'), own.hasAttribute('data-pk-held')]")
+    ok(a == ["f-other", False, False, False], f"1.6: letting go gives focus back and leaves the overlay as it was ({a})")
+    # a field the app has already put focus in keeps it, before and after
+    page.click("#f-open"); page.evaluate("document.querySelector('#o2').focus(); window.letGo = Parts.focus.hold(own); 0")
+    here = page.evaluate("at()"); page.evaluate("letGo(); 0")
+    ok(here == "o2" and page.evaluate("at()") == "f-open", f"1.6: an app's field keeps the focus it was given ({here}, then {page.evaluate('at()')})")
+    page.evaluate("window.opens = () => { window.c = Parts.sheet({ title: 'T', html: H }); document.querySelector('#f-b').focus(); }; 0"); page.click("#f-open"); page.wait_for_timeout(450)
+    here = page.evaluate("at()"); page.keyboard.press("Escape")
+    ok(here == "f-b" and page.evaluate("at()") == "f-open", f"1.6: also in the kit's own sheet ({here}, then {page.evaluate('at()')})")
+    # redrawn by the app (a new element held before the old one lets go), then taken off the page without letting go
+    page.focus("#f-other")
+    page.evaluate("""() => { const a = Parts.focus.hold(own, { opener: document.querySelector('#f-other') }); const n = own.cloneNode(true); own.replaceWith(n); window.own = n;
+      window.letGo = Parts.focus.hold(n, { opener: document.querySelector('#f-other') }); a(); }""")
+    page.wait_for_timeout(450)
+    ok(page.evaluate("inside('#own')"), f"1.6: an overlay redrawn by its app keeps holding focus ({page.evaluate('at()')})")
+    page.evaluate("own.remove()"); page.focus("#f-open"); page.keyboard.press("Tab")
+    ok(page.evaluate("at()") == "f-other", f"1.6: one taken off the page no longer catches Tab ({page.evaluate('at()')})")
+
+
+@behaviour
+def sheet_rise(page):
+    """1.6: a sheet that fits its content rises from below the screen over time; under Reduce Motion it only fades."""
+    watch = """(o) => new Promise(done => { const app = document.querySelector('#app').getBoundingClientRect(), c = Parts.sheet(o), out = [], t0 = performance.now();
+      const step = () => { const r = c.el.getBoundingClientRect(); out.push([Math.round(performance.now() - t0), Math.round(app.bottom - r.top), +getComputedStyle(c.el).opacity]);
+        if (performance.now() - t0 < 900) requestAnimationFrame(step); else { c.close(); done(out); } }; step(); })"""
+    page.evaluate("Parts.motion.setSpeed(1)")
+    for name, o in {"41 fitted": {"title": "T", "html": "<p>Some text</p><p>More</p>"}, "42 fitted, can grow": {"title": "T", "key": "grows", "html": "<p>Some text</p><p>More</p>"},
+                    "41 with its own transition kept": {"title": "T", "html": "<p>x</p>", "style": "--dur-rise: 600ms"}}.items():
+        r = page.evaluate(watch, o)
+        end = r[-1][1]
+        moving = [v for t, v, _ in r if 0 < v < end - 3]
+        ok(r[0][1] <= 1, f"1.6: {name}: starts below the screen ({r[:3]})")
+        ok(len(moving) >= 4 and end > 80, f"1.6: {name}: rises over several frames ({[v for _, v, _ in r[:12]]} to {end})")
+        page.wait_for_timeout(450)
+    page.evaluate("Parts.motion.setReduced(true)")
+    r = page.evaluate(watch, {"title": "T", "html": "<p>Some text</p>"})
+    ok(len({v for _, v, _ in r}) == 1 and r[0][2] < 0.5 and r[-1][2] == 1, f"1.6: Reduce Motion: in place, only a fade ({r[:4]})")
+    page.evaluate("Parts.motion.setReduced(null)")
 
 
 def bubble_no_webgl(browser, url):

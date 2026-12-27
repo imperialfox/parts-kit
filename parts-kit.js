@@ -1,4 +1,4 @@
-/* Parts kit 1.5.1 · one set of Liquid Glass parts for any app or prototype. MIT licence.
+/* Parts kit 1.6.0 · one set of Liquid Glass parts for any app or prototype. MIT licence.
    Numbers from sdegenaar/liquid_glass_widgets (MIT), measured against iOS where marked.
 
    Use: load parts-kit.css and this file, then your settings file:  Parts.settings({ app: 'My app', … })
@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   if (window.Parts && window.Parts.version) return;
-  const VERSION = '1.5.1';
+  const VERSION = '1.6.0';
   const doc = document;
   const html = doc.documentElement;
 
@@ -617,6 +617,162 @@
     ev.stopImmediatePropagation();
     open[open.length - 1].close();
   });
+
+  /* FOCUS (1.6) · whatever is open holds the keyboard and VoiceOver. Focus goes to the overlay itself (so no keyboard
+     pops up and Enter can't press a red button), Tab goes round inside the newest one, and closing gives focus back to
+     what opened it. Menus and popovers don't hold it yet: one open over a sheet lets go of the sheet's hold meanwhile. */
+  const held = []; // what holds focus, newest last: { el, from } or, for a menu or popover, { free: true }
+  let tapped = null, // the button, link or field last tapped (Safari doesn't focus a tapped button)
+    tapIsNewer = false, // focus hasn't moved since that tap
+    byKey = false, // the last thing used was the keyboard, so a focus ring is wanted
+    inputs = 0;
+  const FOCUSABLE = 'a[href], button, input, select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable]:not([contenteditable="false"]), [tabindex]';
+  const usable = (e) => !!e && e.nodeType === 1 && e.isConnected && !e.disabled && !e.closest('[inert]') && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const focused = () => (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== html ? doc.activeElement : null);
+  doc.addEventListener('pointerdown', (ev) => {
+    inputs++;
+    byKey = false;
+    tapped = ev.target.closest ? ev.target.closest(FOCUSABLE) : null;
+    tapIsNewer = !!tapped;
+  }, true);
+  doc.addEventListener('focusin', () => (tapIsNewer = false), true);
+  doc.addEventListener('keydown', () => {
+    inputs++;
+    byKey = true;
+    tapIsNewer = false;
+  }, true);
+  // focus without scrolling; after a tap, without a ring either (the look a tap has always had)
+  function putFocus(el) {
+    if (!byKey) {
+      el.setAttribute('data-pk-quiet', '');
+      const loud = () => {
+        el.removeAttribute('data-pk-quiet');
+        el.removeEventListener('blur', loud);
+        doc.removeEventListener('keydown', loud, true);
+      };
+      el.addEventListener('blur', loud);
+      doc.addEventListener('keydown', loud, true);
+      el.focus({ preventScroll: true, focusVisible: false });
+      if (doc.activeElement !== el) loud();
+    } else el.focus({ preventScroll: true });
+    return doc.activeElement === el;
+  }
+  // the newest hold (an app may have taken its overlay off the page without letting go)
+  function topHold() {
+    for (let i = held.length - 1; i >= 0; i--) if (!held[i].free && !held[i].el.isConnected) held.splice(i, 1);
+    return held[held.length - 1];
+  }
+  // aria-modal hides the rest of the page from VoiceOver, so an overlay under an open menu does without it meanwhile
+  function markModal() {
+    held.forEach((h, i) => {
+      if (h.free) return;
+      if (held.slice(i + 1).some((x) => x.free)) h.el.removeAttribute('aria-modal');
+      else h.el.setAttribute('aria-modal', 'true');
+    });
+  }
+  function freeFocus() {
+    const h = { free: true };
+    held.push(h);
+    markModal();
+    return () => {
+      const i = held.indexOf(h);
+      if (i >= 0) held.splice(i, 1);
+      markModal();
+    };
+  }
+  // where Tab can stop inside el, in order; a radio group is one stop
+  const stopsIn = (el) =>
+    $$(FOCUSABLE, el).filter((e) => {
+      if (e.tabIndex < 0 || !usable(e)) return false;
+      if (e.type !== 'radio' || !e.name || e.checked) return true;
+      const group = $$('input[type="radio"]', el).filter((r) => r.name === e.name && r.form === e.form && usable(r));
+      return !group.some((r) => r.checked) && group[0] === e;
+    });
+  const INSIDE = /^(date|time|datetime-local|month|week)$/; // fields where Tab also steps between their own parts
+  doc.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Tab' || ev.defaultPrevented || ev.ctrlKey || ev.metaKey) return;
+    const h = topHold();
+    if (!h || h.free) return;
+    const f = stopsIn(h.el), a = focused(), i = f.indexOf(a), back = ev.shiftKey;
+    if (i >= 0 && (INSIDE.test(a.type) || /^(AUDIO|VIDEO)$/.test(a.tagName)) && (back ? i > 0 : i < f.length - 1)) return;
+    ev.preventDefault();
+    if (!f.length) return void putFocus(h.el);
+    let to;
+    if (i >= 0) to = f[(i + (back ? -1 : 1) + f.length) % f.length];
+    else if (a && h.el.contains(a)) {
+      // on the overlay itself, or on something in it that Tab doesn't stop at: carry on from there
+      const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+      const rest = f.filter((e) => a.compareDocumentPosition(e) & side && !(back && e.contains(a)));
+      to = back ? rest[rest.length - 1] : rest[0];
+    }
+    to = to || f[back ? f.length - 1 : 0];
+    to.focus();
+    if (to.matches('input, textarea') && to.select) to.select();
+  });
+  /* Parts.focus.hold(el, { opener, name }) → the call that lets go. opener is an element, or a function that finds it
+     (for an app that redraws its page); without it, what was last tapped or had focus. */
+  function holdFocus(el, o) {
+    o = o || {};
+    const now = focused(), inside = !!now && el.contains(now);
+    let from = o.opener;
+    if (!from || (typeof from !== 'function' && from.nodeType !== 1)) {
+      from = tapIsNewer && usable(tapped) ? tapped : now;
+      if (from && el.contains(from)) from = usable(tapped) && !el.contains(tapped) ? tapped : null;
+    }
+    const h = { el, from }, again = held.some((x) => x.el === el);
+    const had = {};
+    if (!again) ['aria-modal', 'tabindex', 'data-pk-held'].forEach((k) => (had[k] = el.getAttribute(k)));
+    held.push(h);
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'dialog');
+    if (o.name && !el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) el.setAttribute('aria-label', o.name);
+    if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+    el.setAttribute('data-pk-held', '');
+    markModal();
+    if (!inside) putFocus(el); // a field the app has already put focus in keeps it
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      topHold();
+      const i = held.indexOf(h);
+      const above = i < 0 ? [] : held.slice(i + 1).filter((x) => !x.free);
+      if (i >= 0) held.splice(i, 1);
+      if (!held.some((x) => x.el === el)) Object.keys(had).forEach((k) => (had[k] == null ? el.removeAttribute(k) : el.setAttribute(k, had[k])));
+      markModal();
+      if (above.length) {
+        // closed from under a newer one: that one keeps focus, and later gives it back to what opened this
+        above.forEach((x) => x.from && x.from.nodeType === 1 && el.contains(x.from) && (x.from = h.from));
+        return;
+      }
+      const at = focused();
+      if (at && !el.contains(at)) return; // the app has already moved focus somewhere of its own
+      const next = topHold(), seen = inputs;
+      let stand = null; // where focus waits while the opener can't take it
+      const give = () => {
+        const t = typeof h.from === 'function' ? h.from() : h.from;
+        if (usable(t) && !el.contains(t) && putFocus(t)) return;
+        const a = focused();
+        if (next && !next.free) putFocus((stand = next.el));
+        else if (a && el.contains(a)) a.blur();
+      };
+      give();
+      // the app may redraw its page, or make it usable again, as this closes: once more if focus was lost by then
+      const more = () => {
+        const a = focused();
+        if (inputs === seen && topHold() === next && (!a || a === stand || el.contains(a))) give();
+      };
+      setTimeout(more, 0);
+      after(more, dur('--dur-leave', el));
+    };
+  }
+  // what VoiceOver calls an overlay the kit makes, and reads out after it
+  const sayName = (el, o, plain) => el.setAttribute('aria-label', String(o.title || o.name || plain));
+  let described = 0;
+  function describe(el, text) {
+    if (!text) return;
+    text.id = 'pk-says-' + ++described;
+    el.setAttribute('aria-describedby', text.id);
+  }
   const ICON = {
     x: 'M6 6l12 12M18 6L6 18',
     chevL: 'M15 5l-7 7 7 7',
@@ -2581,7 +2737,7 @@
     if (x && x.nodeType === 1) el.append(x);
   };
 
-  /* (41, 42) Parts.sheet({ title, html | node, key, name, style, closeName, onClose }) → { el, body, close(), grow(),
+  /* (41, 42) Parts.sheet({ title, html | node, key, name, style, closeName, opener, onClose }) → { el, body, close(), grow(),
      to(stop) }. key is the sheet's name in the settings: sheet.withStops gives it the 45% and full stops,
      sheet.growsToFull lets grow() raise it to full screen, sheet.fullScreen opens it as a cover instead. */
   function sheet(o) {
@@ -2603,6 +2759,9 @@
     layer().append(el);
     // the stops, as visible heights
     const margin = 8;
+    // (1.6) measured and put in its starting place with its transition off, so it doesn't set off from where it ends
+    const own = el.style.transition;
+    el.style.transition = 'none';
     let stops;
     if (withStops) stops = [Math.round(H * N.medium), H - N.topInset];
     else {
@@ -2660,6 +2819,7 @@
         else el.style.setProperty('--pk-y', tall() + margin + 20 + 'px');
         dropDim(dim, dur('--dur-leave', el));
         after(() => el.remove(), motion.reduced() ? dur('--dur-reduced', el) : dur('--dur-leave', el));
+        letGo();
         emit(el, 'close', { why: why || 'close' });
         if (o.onClose) o.onClose(why || 'close');
       },
@@ -2673,10 +2833,11 @@
       void el.offsetWidth;
       el.style.transition = 'opacity ' + dur('--dur-reduced', el) + 'ms';
       el.style.opacity = '1';
-      after(() => (el.style.transition = ''), dur('--dur-reduced', el));
+      after(() => (el.style.transition = own), dur('--dur-reduced', el));
     } else {
       el.style.setProperty('--pk-y', tall() + margin + 'px');
       void el.offsetWidth;
+      el.style.transition = own;
       setAt(cur, 'snap');
     }
     // the content tells the sheet when it's scrolled to the top (so a pull down there moves the sheet)
@@ -2750,11 +2911,13 @@
     }
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    sayName(el, o, 'Sheet');
+    const letGo = holdFocus(el, o);
     emit(el, 'open', { key: o.key });
     return ctl;
   }
 
-  /* (43) Parts.cover({ title, html | node, name, style, onClose }) → { el, body, close() } */
+  /* (43) Parts.cover({ title, html | node, name, style, opener, onClose }) → { el, body, close() } */
   function cover(o) {
     o = o || {};
     const el = doc.createElement('div');
@@ -2783,11 +2946,14 @@
         el.classList.add('pk-leaving');
         el.classList.remove('pk-on');
         after(() => el.remove(), motion.reduced() ? dur('--dur-reduced', el) : dur('--dur-leave', el));
+        letGo();
         emit(el, 'close', { why: why || 'close' });
         if (o.onClose) o.onClose(why || 'close');
       },
     });
     el.querySelector('.pk-sheet-close').addEventListener('click', () => ctl.close('button'));
+    sayName(el, o, 'Sheet');
+    const letGo = holdFocus(el, o);
     emit(el, 'open', { key: o.key });
     return ctl;
   }
@@ -2862,12 +3028,14 @@
     let sub = null;
     const dim = dimLayer('pk-clear-dim', () => ctl.close());
     morphFrom(anchor, m, o.place);
+    const letGo = freeFocus();
     const ctl = track({
       el: m,
       close() {
         if (ctl.closed) return;
         ctl.closed = true;
         untrack(ctl);
+        letGo();
         unmorph(m);
         if (sub) {
           const sb = sub;
@@ -2930,12 +3098,14 @@
     place(p, html);
     const dim = dimLayer('pk-clear-dim', () => ctl.close());
     morphFrom(anchor, p, o.place || 'center');
+    const letGo = freeFocus();
     const ctl = track({
       el: p,
       close() {
         if (ctl.closed) return;
         ctl.closed = true;
         untrack(ctl);
+        letGo();
         unmorph(p);
         dropDim(dim, 0);
       },
@@ -2974,12 +3144,14 @@
     m.style.setProperty('--pk-s0y', '0.3');
     void m.offsetWidth;
     m.classList.add('pk-on');
+    const letGo = freeFocus();
     const ctl = track({
       el: m,
       close() {
         if (ctl.closed) return;
         ctl.closed = true;
         untrack(ctl);
+        letGo();
         unmorph(m);
         clone.style.opacity = '0';
         after(() => clone.remove(), dur('--dur-close', m));
@@ -3053,7 +3225,7 @@
     }
   }, true);
 
-  /* (47) Parts.choices({ title, actions: [{ label, red, value }], cancel, key, name, style }) → Promise of the picked action's
+  /* (47) Parts.choices({ title, actions: [{ label, red, value }], cancel, key, name, style, opener }) → Promise of the picked action's
      value (its label if no value), or null for Cancel. An action sheet (choices 'actionSheet', D07) or a sheet. */
   function choices(o) {
     o = o || {};
@@ -3068,6 +3240,7 @@
           style: o.style,
           title: o.title || '',
           html: '<div class="pk-list">' + acts.map((a, i) => '<button class="pk-row pk-tap" data-i="' + i + '" style="' + (a.red ? 'color:var(--danger)' : 'color:var(--accent)') + '"><span class="pk-row-text">' + esc(a.label) + '</span></button>').join('') + '</div>',
+          opener: o.opener,
           onClose: () => done(picked),
         });
         sh.body.addEventListener('click', (ev) => {
@@ -3097,6 +3270,7 @@
           if (ctl.closed) return;
           ctl.closed = true;
           untrack(ctl);
+          letGo();
           el.classList.add('pk-leaving');
           el.classList.remove('pk-on');
           dropDim(dim, dur('--dur-rise', el));
@@ -3104,6 +3278,8 @@
           done(v === undefined ? null : v);
         },
       });
+      sayName(el, o, 'Actions');
+      const letGo = holdFocus(el, o);
       el.addEventListener('click', (ev) => {
         const b = ev.target.closest('.pk-action');
         if (!b) return;
@@ -3113,7 +3289,7 @@
     });
   }
 
-  /* (48) Parts.confirm({ title, message, action: 'Delete', red: true, cancel: 'Cancel', name, style }) → Promise<boolean>.
+  /* (48) Parts.confirm({ title, message, action: 'Delete', red: true, cancel: 'Cancel', name, style, opener }) → Promise<boolean>.
      With actions (1.3): Parts.confirm({ title, message, actions: [{ label, red, value }], cancel }) → Promise of the chosen
      action's value (its label if it has none), or null for Cancel. Three or more buttons stack, Cancel last.
      An alert (confirm 'alert', D08: the app's own, never window.confirm) or a sheet. */
@@ -3145,8 +3321,10 @@
           html:
             (o.message ? '<p class="pk-alert-text" style="text-align:center">' + esc(o.message) + '</p>' : '') +
             '<div style="display:flex;flex-direction:column;gap:10px">' + acts.map(btn).join('') + cancelBtn + '</div>',
+          opener: o.opener,
           onClose: () => resolve(result(picked)),
         });
+        describe(sh.el, sh.body.querySelector('.pk-alert-text'));
         sh.body.addEventListener('click', (ev) => {
           const b = ev.target.closest('[data-a]');
           if (!b) return;
@@ -3175,6 +3353,7 @@
           if (ctl.closed) return;
           ctl.closed = true;
           untrack(ctl);
+          letGo();
           g.classList.add('pk-leaving');
           g.classList.remove('pk-on');
           dropDim(dim, dur('--dur-leave', g));
@@ -3182,6 +3361,9 @@
           resolve(result(i));
         },
       });
+      sayName(g, o, 'Alert');
+      describe(g, g.querySelector('.pk-alert-text'));
+      const letGo = holdFocus(g, o);
       g.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-a]');
         if (b) ctl.close(index(b));
@@ -3252,6 +3434,12 @@
     refresh: refreshAll,
     differences,
     keyboard,
+    focus: {
+      hold: holdFocus,
+      get tapped() {
+        return tapped;
+      },
+    },
     sheet,
     cover,
     menu,

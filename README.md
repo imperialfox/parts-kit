@@ -1,8 +1,8 @@
 # Parts kit
 
-![version](https://img.shields.io/badge/version-1.5.1-007aff)
+![version](https://img.shields.io/badge/version-1.6.0-007aff)
 
-**Current version:** 1.5.0 · 19 Dec 2026 · [changelog](CHANGELOG.md)
+**Current version:** 1.6.0 · 27 Dec 2026 · [changelog](CHANGELOG.md)
 
 One set of Liquid Glass parts (sheets, menus, alerts, switches, the tab bar and the rest), built once, that any web app or prototype loads with a small settings file of its own. The parts look and move like iOS 26/27, using numbers measured against real iPhones where they exist. It belongs to no app, so any app can use it.
 
@@ -162,6 +162,25 @@ New in 1.2. When the tab bar's search field (part 6) is open on an iPhone, the d
 - `pk:keyboard { lift }` fires on the dock each time the lift changes. `Parts.keyboard()` reads the visible area again now and returns the lift (for tests).
 - Pinch zoom isn't a keyboard and lifts nothing. On Android the same reading works where the browser reports the visible area this way; where it resizes the page instead, nothing needs lifting.
 
+## Focus
+
+New in 1.6. While a sheet, cover, action sheet or alert is open, the keyboard and VoiceOver stay in it.
+
+- **In:** focus goes to the overlay itself, not to a field or button in it, so no keyboard pops up and Enter can't press a red button. To start in a field, focus it yourself after the call: `Parts.sheet({ … }).body.querySelector('input').focus()`.
+- **Kept in:** Tab and Shift+Tab go round inside the newest overlay. A radio group is one stop.
+- **Given back:** closing gives focus to what opened it. An alert over a sheet hands back to the sheet. If your app has already moved focus somewhere else, it stays there.
+- **`opener`:** by default that's what was last tapped or had focus. If your app redraws its page meanwhile, that element is gone, so pass a function that finds the new one:
+
+```js
+Parts.sheet({ title: 'Item', html, opener: () => document.querySelector('[data-id="42"]') });
+```
+
+- **Said aloud:** each one is marked `aria-modal`, is named by its `title` (or `name`), and an alert's `message` is read out with it.
+- **No new rings:** the overlay never shows a focus ring, and the opener shows one only when a keyboard was used.
+- **Your own overlays:** `const letGo = Parts.focus.hold(el, { opener, name })` does the same for one your app draws. Call `letGo()` as it closes. If your app replaces the element, hold the new one before letting go of the old. A field you've already focused in it keeps its focus.
+- `Parts.focus.tapped` is the button, link or field last tapped (Safari doesn't focus a tapped button).
+- **Not yet:** menus and popovers don't hold focus. One opened over a sheet pauses the sheet's hold, so its rows can be reached. The page behind isn't made `inert`, so a warning of your own over a sheet can still be tapped, but VoiceOver can't reach it, or a toast's Undo, until the sheet closes.
+
 ## Liquid Glass bubble
 
 New in 1.4, and on by default. While a finger is on the tab bar (part 4), a separate glass bubble rides on top of it and follows the finger, as on iOS 27:
@@ -264,13 +283,13 @@ Numbers are the Parts gallery's. Every part sends `pk:` events that bubble (`pk:
 
 | # | Part | How | Notes |
 |---|---|---|---|
-| 41 | Sheet | `Parts.sheet({ title, html, key, name, closeName, onClose })` | 8 pt from the edges, corners `--r-sheet`. Drag from the top, or from the content when it's at the top; flick 700 pt/s. `.body`, `.stop`. |
+| 41 | Sheet | `Parts.sheet({ title, html, key, name, closeName, opener, onClose })` | 8 pt from the edges, corners `--r-sheet`. Drag from the top, or from the content when it's at the top; flick 700 pt/s. `.body`, `.stop`. Holds [focus](#focus), and rises from below the screen at any height (1.6). |
 | 42 | Sheet with stops, growing to full | `sheet.withStops`, `sheet.growsToFull`; `.to('large')`, `.grow()` | 45% and full (90 pt from the top), solid at full. `pk:stop`, `pk:grow`. |
-| 43 | Full-screen cover | `Parts.cover({ title, html })`, or a sheet named in `sheet.fullScreen` | Rises over 500 ms; ✕ closes. |
+| 43 | Full-screen cover | `Parts.cover({ title, html, opener })`, or a sheet named in `sheet.fullScreen` | Rises over 500 ms; ✕ closes. Holds [focus](#focus) (1.6). |
 | 44 | Popover | `Parts.popover(button, html)` | Blur ramps in over 260 ms. |
 | 46 | Long-press menu | `.pk-hold`; in `pk:hold`, call `ev.detail.open(items, { onPick })` | Measured: lifts from 200 ms (×1.04), menu at 700 ms, dim 20% / 25%, closes in 170 ms. Right-click opens it at once. `Parts.contextMenu(row, items)`. |
-| 47 | Action sheet | `Parts.choices({ title, actions: [{ label, red, value }] })` → Promise of the value or `null` | `choices`. |
-| 48 | Alert | `Parts.confirm({ title, message, action, red })` → Promise of true / false; with `actions` (1.3), the chosen action's value or `null` (see [Alerts with more than one action](#alerts-with-more-than-one-action)) | `confirm`. Never the browser's own confirm. |
+| 47 | Action sheet | `Parts.choices({ title, actions: [{ label, red, value }], opener })` → Promise of the value or `null` | `choices`. Holds [focus](#focus) (1.6). |
+| 48 | Alert | `Parts.confirm({ title, message, action, red, opener })` → Promise of true / false; with `actions` (1.3), the chosen action's value or `null` (see [Alerts with more than one action](#alerts-with-more-than-one-action)) | `confirm`. Never the browser's own confirm. Holds [focus](#focus) (1.6). |
 | 49 | Toast | `Parts.toast(text, { undo, ms })` | 500 ms in, 350 ms out, 3 s. One at a time. |
 
 Menu items are `{ label, icon, red, disabled, value, sub }` or `'-'` for a gap. Escape closes the newest overlay and stops there (1.5: the key goes no further, so nothing else on the page also acts on it); with nothing open it goes on to the page. `Parts.closeAll()` closes them all. A dim on its way out lets taps through to the page under it (1.5).
@@ -287,13 +306,13 @@ Menu items are `{ label, icon, red, disabled, value, sub }` or `'-'` for a gap. 
 
 ## Other calls
 
-`Parts.version`, `Parts.current` (the settings in force), `Parts.differences()` (above), `Parts.keyboard()` (see [Keyboard](#keyboard)), `Parts.bubble` and `Parts.lens` (see [Liquid Glass bubble](#liquid-glass-bubble)), `Parts.problems`, `Parts.check()`, `Parts.allowed(group, key)`, `Parts.own()`, `Parts.refresh()` (place bar highlights now; the kit also does it when the page changes), `Parts.layer()`, `Parts.rel(el)`, `Parts.open` (how many overlays are open), `Parts.N` (gesture numbers), `Parts.SCHEMA`, `Parts.DEFAULTS`.
+`Parts.version`, `Parts.current` (the settings in force), `Parts.differences()` (above), `Parts.keyboard()` (see [Keyboard](#keyboard)), `Parts.focus.hold()` and `Parts.focus.tapped` (see [Focus](#focus)), `Parts.bubble` and `Parts.lens` (see [Liquid Glass bubble](#liquid-glass-bubble)), `Parts.problems`, `Parts.check()`, `Parts.allowed(group, key)`, `Parts.own()`, `Parts.refresh()` (place bar highlights now; the kit also does it when the page changes), `Parts.layer()`, `Parts.rel(el)`, `Parts.open` (how many overlays are open), `Parts.N` (gesture numbers), `Parts.SCHEMA`, `Parts.DEFAULTS`.
 
 ## The demo and the checks
 
 - `demo/index.html` is the Parts gallery: every part with its number, built on the kit's own parts and shown in the pinned prototype kit's frame (`demo/vendor/prototype-kit/`, used only by the demo). The controls panel switches every setting both ways.
 - `python tools/bundle.py` makes `dist/parts-gallery.html`, one file for the Claude artifact viewer.
-- `python tools/check.py [shots]` (needs Playwright) runs everything: the value rule, the two dark blocks identical, no personal data or app names in the kit, the pinned copies and checksums; settings refused and accepted, the sample settings, an app's MOTION followed; spring overrides, one-element timings and springs, `Parts.differences()`, overrides under Reduce Motion and speed 0; the search field riding above a faked keyboard and dropping back; the tab bar's bubble (up only while touched, one draw a frame under 2 ms with a busy page too, half an icon half accent, landing and tap travel, the jiggle, and folded, searching, Reduce Motion, Reduce transparency, no WebGL and `tabBar.bubble` off), in light and dark at both sizes; the gallery at 402 × 874 and 820 × 1180 in light, dark, Reduce transparency, Reduce Motion and motion off (screenshots, no errors, no sideways scroll, no "NaN", "undefined" or "null"); and every behaviour and setting both ways.
+- `python tools/check.py [shots]` (needs Playwright) runs everything: the value rule, the two dark blocks identical, no personal data or app names in the kit, the pinned copies and checksums; settings refused and accepted, the sample settings, an app's MOTION followed; spring overrides, one-element timings and springs, `Parts.differences()`, overrides under Reduce Motion and speed 0; the search field riding above a faked keyboard and dropping back; the tab bar's bubble (up only while touched, one draw a frame under 2 ms with a busy page too, half an icon half accent, landing and tap travel, the jiggle, and folded, searching, Reduce Motion, Reduce transparency, no WebGL and `tabBar.bubble` off); every overlay taking, keeping and giving back focus, alone and stacked; a sheet rising over time; in light and dark at both sizes; the gallery at 402 × 874 and 820 × 1180 in light, dark, Reduce transparency, Reduce Motion and motion off (screenshots, no errors, no sideways scroll, no "NaN", "undefined" or "null"); and every behaviour and setting both ways.
 - `tools/plain.html` is a plain page with no app, for checking the kit stands on its own.
 
 ## Files
